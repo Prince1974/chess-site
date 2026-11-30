@@ -4,7 +4,7 @@
    ressources statiques. Les navigations restent en réseau d'abord
    pour toujours servir la dernière version déployée.
    ============================================================ */
-const VERSION = '20261130a';
+const VERSION = '20261130b';
 const CACHE = 'masterchessis-' + VERSION;
 
 const PRECACHE = [
@@ -27,6 +27,7 @@ const PRECACHE = [
   '/data/countries.js',
   '/js/audio.js',
   '/js/storage.js',
+  '/js/coach.js',
   '/js/engine.js',
   '/js/board.js',
   '/js/game.js',
@@ -80,14 +81,15 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE).then((cache) => cache.put('/index.html', copy)).catch(() => {});
           return res;
         })
-        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
+        .catch(() => caches.match('/index.html', { ignoreSearch: true }).then((cached) => cached || caches.match('/', { ignoreSearch: true })))
     );
     return;
   }
 
-  // Ressources statiques : cache d'abord, revalidation en arrière-plan.
+  // Ressources statiques : cache d'abord (en ignorant le ?v= du cache-busting),
+  // puis revalidation en arrière-plan.
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.match(req, { ignoreSearch: true }).then((cached) => {
       const network = fetch(req)
         .then((res) => {
           if (res && res.status === 200) {

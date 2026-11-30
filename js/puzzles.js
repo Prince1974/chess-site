@@ -348,6 +348,7 @@
       });
 
       Storage.markPuzzleSolved(this.puzzle.id, true);
+      if (window.Coach) Coach.onPuzzleSolved(eloGain, streak);
 
       // UI Feedback
       if (this.feedbackEl) {
@@ -397,6 +398,7 @@
         Storage.setElo(elo);
         Storage.updateStats({ puzzles: (s.puzzles || 0) + 1, puzzlesStreak: 0 });
         Storage.markPuzzleSolved(this.puzzle.id, false);
+        if (window.Coach) Coach.onPuzzleFailed(this.puzzle.solution.join(' '));
 
         if (this.feedbackEl) {
           this.feedbackEl.style.display = 'block';
@@ -416,6 +418,7 @@
         const streakEl = document.getElementById('puzzleStreak');
         if (streakEl) streakEl.textContent = '0 🔥';
       } else {
+        if (window.Coach) Coach.say('Coup imprécis. Regarde les pièces non défendues et les échecs possibles.', { speak: true, mood: 'warn', ms: 6000 });
         if (this.feedbackEl) {
           this.feedbackEl.style.display = 'block';
           this.feedbackEl.className = 'puzzle-result-box error';
@@ -429,6 +432,7 @@
       const expected = this.puzzle.solution[this.step];
       const from = expected.slice(0, 2);
       this.board.flashError(from);
+      if (window.Coach) Coach.say('Indice : observe la pièce sur la case ' + from + ' et cherche une combinaison.', { speak: true, ms: 5500 });
       if (this.feedbackEl) {
         this.feedbackEl.style.display = 'block';
         this.feedbackEl.className = 'puzzle-result-box info';

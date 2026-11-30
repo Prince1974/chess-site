@@ -19,6 +19,7 @@
       this._bindShortcuts();
       this._registerServiceWorker();
       this._initRoot();
+      if (window.Coach) { try { Coach.init(); } catch (e) { /* coach non bloquant */ } }
 
       // Écouter le changement d'URL (Back/Forward)
       window.addEventListener('popstate', () => this._onPathChange());
@@ -767,7 +768,7 @@
             <button class="btn btn-cta" data-go="play">♟ Jouer maintenant</button>
             <button class="btn btn-blue" data-go="puzzles">🧩 Puzzles tactiques</button>
             <button class="btn" data-go="learn">📚 Continuer l'apprentissage</button>
-            <button class="btn btn-secondary" data-go="community">🌍 Rejoindre le club</button>
+            <button class="btn btn-secondary" id="btnCoachDemo" type="button">🦉 Coach vocal</button>
           </div>
           <div class="hero-trust">
             <span>🔥 Série <b>${streak.count} jour${streak.count > 1 ? 's' : ''}</b></span>
@@ -1030,7 +1031,8 @@
         { icon: '🧩', title: 'Puzzles & Rush', desc: `${puzzles.length} exercices tactiques classés et le mode Puzzle Rush 3 min.`, route: 'puzzles' },
         { icon: '📚', title: 'Académie interactive', desc: 'Cours guidés pas-à-pas avec un coach virtuel.', route: 'learn' },
         { icon: '📖', title: 'Ouvertures', desc: 'Explorez les grandes ouvertures et leurs plans stratégiques.', route: 'openings' },
-        { icon: '🔬', title: 'Analyse', desc: 'Analysez vos parties coup par coup avec évaluation en temps réel.', route: 'analyze' }
+        { icon: '🔬', title: 'Analyse', desc: 'Analysez vos parties coup par coup avec évaluation en temps réel.', route: 'analyze' },
+        { icon: '🦉', title: 'Coach vocal', desc: 'Un entraîneur qui vous parle pendant les leçons, les puzzles et vos parties.', coach: true }
       ];
       items.forEach(it => {
         const card = document.createElement('div');
@@ -1040,6 +1042,8 @@
           if (it.online) {
             this.navigate('play');
             setTimeout(() => this.showOnlinePanel(), 120);
+          } else if (it.coach) {
+            if (window.Coach) Coach.togglePanel();
           } else {
             this.navigate(it.route);
           }
@@ -1174,6 +1178,7 @@
             el.textContent = coachTips[this._coachIdx];
             el.classList.add('tip-in');
           }
+          if (window.Coach) Coach.say(coachTips[this._coachIdx], { speak: true, ms: 8000 });
         });
       }
 
@@ -1250,6 +1255,15 @@
       sec.querySelectorAll('[data-go]').forEach(b => {
         b.addEventListener('click', () => this.navigate(b.dataset.go));
       });
+
+      const coachDemoBtn = sec.querySelector('#btnCoachDemo');
+      if (coachDemoBtn) {
+        coachDemoBtn.addEventListener('click', () => {
+          if (!window.Coach) return;
+          Coach.say(Coach.nextTip(), { speak: true, ms: 9000 });
+          if (Coach.panel && !Coach.panel.classList.contains('open')) Coach.togglePanel();
+        });
+      }
 
       const btnDaily = sec.querySelector('#btnDaily');
       if (btnDaily && daily) {

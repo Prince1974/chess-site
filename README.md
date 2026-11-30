@@ -17,6 +17,7 @@ interactifs et analysez vos parties.
 - 🌓 **Thèmes** : sombre, clair ou automatique, avec couleurs d'accent au choix
 - ⌨️ **Raccourcis clavier** : navigation rapide, touche `?` pour l'aide
 - 🎉 **Micro-interactions** : confettis de victoire, animations et toasts accessibles
+- 🦉 **Coach vocal** : entraîneur personnel qui parle (Web Speech API) et conseille pendant les leçons, puzzles et parties
 
 ## 🚀 Démarrage rapide
 

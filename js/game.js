@@ -186,6 +186,7 @@
         <button class="btn btn-sm" id="btnNew">Nouvelle</button>
         <button class="btn btn-sm" id="btnPgn" title="Copier la notation PGN">📋 PGN</button>
         <button class="btn btn-sm" id="btnFlip">⇄</button>
+        <button class="btn btn-sm" id="btnCoachHint" title="Demander un conseil au coach vocal">🦉 Conseil</button>
         <button class="btn btn-sm btn-primary" id="btnBilan" style="display:none;background:var(--gold);color:#000;font-weight:bold;grid-column: span 2">📊 Bilan de Partie</button>
       `;
       s.appendChild(controls);
@@ -316,6 +317,7 @@
       const newBtn = this.sidePanel.querySelector('#btnNew');
       const pgnBtn = this.sidePanel.querySelector('#btnPgn');
       const flip = this.sidePanel.querySelector('#btnFlip');
+      const coachHint = this.sidePanel.querySelector('#btnCoachHint');
       const bilan = this.sidePanel.querySelector('#btnBilan');
 
       undo.addEventListener('click', () => this.undoMove());
@@ -324,6 +326,7 @@
       newBtn.addEventListener('click', () => this._newGame());
       pgnBtn.addEventListener('click', () => this.copyPgn());
       flip.addEventListener('click', () => this.board.flip());
+      if (coachHint) coachHint.addEventListener('click', () => this._askCoach());
       if (bilan) {
         bilan.addEventListener('click', () => {
           if (window.App && typeof window.App.showGameReview === 'function') {
@@ -360,6 +363,57 @@
       }
     },
 
+    _askCoach() {
+      if (!window.Coach) return;
+      if (this.gameOver) {
+        Coach.say('La partie est terminée. Lance une nouvelle partie, je te suis.', { speak: true, ms: 5000 });
+        return;
+      }
+      if (this.aiThinking || (this.chess.turn() !== this.playerColor && this.mode !== 'hot')) {
+        Coach.say('Patience, ce n’est pas encore à toi de jouer.', { speak: true, ms: 3500 });
+        return;
+      }
+      Coach.say('Je regarde la position…', { speak: false });
+      const level = this.mode === 'ai' ? (this.settings.level || 5) : 6;
+      Engine.getBestMove(this.chess.fen(), { level, timeout: 4000 }).then((move) => {
+        const san = move && move.san ? move.san : move;
+        if (typeof san !== 'string' || !san) {
+          Coach.say('Je ne vois pas de coup net. Améliore ta pièce la moins active.', { speak: true, ms: 6000 });
+          return;
+        }
+        Coach.say('Je te suggère ' + san + '. Demande-toi ce que ce coup menace ou défend.', { speak: true, ms: 7000 });
+      }).catch(() => {
+        Coach.say('Je n’ai pas pu analyser la position. Vérifie les échecs et les captures possibles.', { speak: true, ms: 6000 });
+      });
+    },
+
+    _coachOnMove(move, by) {
+      if (!window.Coach || !move) return;
+      const san = move.san || '';
+      if (by === 'player') {
+        if (san.includes('#')) { Coach.say('Magnifique, c’est mat !', { speak: true, mood: 'success', ms: 5000 }); return; }
+        if (san.includes('+')) { Coach.say('Échec ! Tu forces le roi à réagir.', { speak: true, mood: 'info', ms: 4000 }); return; }
+        if (move.promotion) { Coach.say('Promotion ! Une nouvelle dame peut faire basculer la partie.', { speak: true, mood: 'success', ms: 5000 }); return; }
+        if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) { Coach.say('Bon roque : ton roi est en sécurité.', { speak: true, ms: 4000 }); return; }
+        if (move.captured && Math.random() < 0.4) Coach.say('Bonne capture, tu gagnes du matériel.', { speak: true, ms: 3500 });
+      } else if (san.includes('+')) {
+        Coach.say('Attention, ton roi est en échec. Pare la menace avant tout.', { speak: true, mood: 'warn', ms: 5000 });
+      }
+    },
+
+    _coachEndGame(obj) {
+      if (!window.Coach) return;
+      if (this.mode === 'hot') {
+        Coach.say(obj.result === '½-½' ? 'Partie nulle, bien joué aux deux.' : 'Partie terminée, bravo !', { speak: true, ms: 5000 });
+        return;
+      }
+      if (obj.result === '½-½') { Coach.say('Nulle solide. Tu as bien résisté.', { speak: true, mood: 'info', ms: 5000 }); return; }
+      const myColor = this.playerColor;
+      const isWin = obj.result === '1-0' ? myColor === 'w' : myColor === 'b';
+      if (isWin) Coach.say('Bravo, victoire ! Prends un instant pour revoir le coup décisif.', { speak: true, mood: 'success', ms: 6000 });
+      else Coach.say('Défaite, mais chaque partie est une leçon. Analyse-la pour progresser.', { speak: true, mood: 'warn', ms: 6000 });
+    },
+
     _bindBoard() {
       // interactions gérées par ChessBoard
     },
@@ -383,6 +437,7 @@
       this._renderMoveList();
       this._switchTurn();
       if (this._checkEnd()) return;
+      this._coachOnMove(move, 'player');
 
       if (this.mode === 'ai' && this.chess.turn() !== this.playerColor) {
         this.aiMove();
@@ -427,7 +482,8 @@
             this._renderMoveList();
             this._switchTurn();
             this.statusBanner.textContent = 'À vous de jouer';
-            this._checkEnd();
+            const ended = this._checkEnd();
+            if (!ended) this._coachOnMove(m, 'ai');
           } else {
             console.warn('Coup IA non valide:', move);
             this._checkEnd();
@@ -489,6 +545,7 @@
       this.stopClock();
       this._renderStatus();
       this._saveResult(obj);
+      this._coachEndGame(obj);
       if (this.onStatusChange) this.onStatusChange(obj);
       
       const bilanBtn = this.sidePanel.querySelector('#btnBilan');

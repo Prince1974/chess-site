@@ -27,6 +27,7 @@ const scripts = [
   'vendor/chess.min.js',
   'js/audio.js',
   'js/storage.js',
+  'js/coach.js',
   'js/engine.js',
   'data/puzzles.js',
   'data/openings.js',
@@ -80,7 +81,7 @@ for (const s of scripts) {
 }
 
 // Vérifier que les globaux sont exposés
-const globals = ['Chess', 'Sound', 'Storage', 'Engine', 'ChessBoard', 'Game', 'Online', 'Puzzles', 'Learn', 'Analyze', 'Openings', 'Review', 'Auth', 'Admin', 'Social', 'Countries', 'app', 'ChessUI', 'PUZZLES', 'OPENINGS', 'LESSONS'];
+const globals = ['Chess', 'Sound', 'Storage', 'Coach', 'Engine', 'ChessBoard', 'Game', 'Online', 'Puzzles', 'Learn', 'Analyze', 'Openings', 'Review', 'Auth', 'Admin', 'Social', 'Countries', 'app', 'ChessUI', 'PUZZLES', 'OPENINGS', 'LESSONS'];
 const missing = globals.filter(g => !window[g]);
 if (missing.length) errors.push('Missing globals: ' + missing.join(', '));
 
@@ -95,6 +96,16 @@ try {
   window.App.init();
 } catch (e) {
   errors.push('App.init error: ' + e.message);
+}
+
+// Vérifier que le coach vocal s'est monté et sait parler sans erreur
+if (!document.querySelector('#coachWidget') || !document.querySelector('#coachFab')) {
+  errors.push('Coach vocal non monté');
+}
+try {
+  if (window.Coach) window.Coach.say('Test du coach', { speak: true, ms: 10 });
+} catch (e) {
+  errors.push('Coach.say error: ' + e.message);
 }
 
 // Vérifier qu'il y a des sections

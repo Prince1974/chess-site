@@ -212,6 +212,7 @@
 
       this.feedbackEl = panel.querySelector('#coachFeedback');
       this.speechEl = panel.querySelector('#coachSpeech');
+      if (window.Coach && step.coach) Coach.onLessonStep(step.coach);
 
       panel.querySelector('#btnLessonHint').addEventListener('click', () => this._showLessonHint());
       panel.querySelector('#btnLessonReset').addEventListener('click', () => this._renderStepView());
@@ -244,6 +245,7 @@
         }
 
         this.completedSteps++;
+        if (window.Coach) Coach.onLessonSuccess(step.successMsg);
 
         if (this.feedbackEl) {
           this.feedbackEl.style.display = 'block';
@@ -262,6 +264,7 @@
         // Mauvais coup
         if (window.Sound) Sound.playWrong();
         if (move && move.to) this.board.flashError(move.to);
+        if (window.Coach) Coach.onLessonError(step.hint);
 
         if (this.feedbackEl) {
           this.feedbackEl.style.display = 'block';
@@ -283,6 +286,7 @@
 
     _showLessonHint() {
       const step = this.currentLesson.steps[this.currentStepIdx];
+      if (window.Coach) Coach.onLessonStep(step.hint || 'Cherchez le coup le plus direct.');
       if (this.feedbackEl) {
         this.feedbackEl.style.display = 'block';
         this.feedbackEl.className = 'coach-feedback info';
@@ -301,6 +305,7 @@
 
       Storage.markLessonDone(lesson.id, stars);
       if (window.Sound) Sound.playWin();
+      if (window.Coach) Coach.say('Leçon terminée, félicitations ! Tu viens de débloquer de nouveaux points de compétence.', { speak: true, mood: 'success', ms: 7000 });
 
       const nextLessonIdx = this.lessons.findIndex(l => l.id === lesson.id) + 1;
       const nextLesson = this.lessons[nextLessonIdx];
