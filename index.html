@@ -10,7 +10,16 @@
 <meta name="author" content="Masterchessis">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#0a0d14">
+<meta name="color-scheme" content="dark light">
 <link rel="canonical" href="https://masterchessis.netlify.app/">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Masterchessis">
+<link rel="preconnect" href="https://masterchessis.onrender.com" crossorigin>
 
 <!-- Polices -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,17 +33,23 @@
 <meta property="og:description" content="Jouez aux échecs en ligne, entraînez-vous avec des puzzles, apprenez avec des cours interactifs et analysez vos parties grâce à l'IA optimisée.">
 <meta property="og:url" content="https://masterchessis.netlify.app/">
 <meta property="og:locale" content="fr_FR">
+<meta property="og:image" content="https://masterchessis.netlify.app/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Masterchessis — jouez, apprenez et progressez aux échecs">
 
 <!-- Twitter Card -->
-<meta name="twitter:card" content="summary">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Masterchessis — Échecs en ligne, Puzzles & Apprentissage">
 <meta name="twitter:description" content="Jouez aux échecs en ligne, entraînez-vous avec des puzzles, apprenez avec des cours interactifs et analysez vos parties grâce à l'IA optimisée.">
+<meta name="twitter:image" content="https://masterchessis.netlify.app/og-cover.png">
 
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
-<link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/board.css">
-<link rel="stylesheet" href="css/premium.css">
-<link rel="stylesheet" href="css/app-extras.css">
+<link rel="stylesheet" href="css/style.css?v=20261130a">
+<link rel="stylesheet" href="css/board.css?v=20261130a">
+<link rel="stylesheet" href="css/premium.css?v=20261130a">
+<link rel="stylesheet" href="css/app-extras.css?v=20261130a">
+<link rel="stylesheet" href="css/enhance.css?v=20261130a">
 
 <!-- Données structurées JSON-LD (schema.org) pour Google -->
 <script type="application/ld+json">
@@ -53,6 +68,41 @@
 }
 </script>
 
+<!-- FAQ structurée (rich results Google) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Masterchessis est-il vraiment gratuit ?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Oui. Jouer contre l'IA, résoudre les puzzles, suivre les cours, explorer les ouvertures et analyser vos parties sont gratuits et sans inscription. Une offre Pro optionnelle ajoute des outils d'analyse avancés." }
+    },
+    {
+      "@type": "Question",
+      "name": "Faut-il créer un compte pour jouer ?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Non. Votre progression est sauvegardée automatiquement dans votre navigateur. Un compte est seulement utile pour retrouver votre profil, vos amis et le classement en ligne sur plusieurs appareils." }
+    },
+    {
+      "@type": "Question",
+      "name": "Puis-je jouer hors ligne ?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Oui, une fois la page chargée. Le moteur Stockfish, les puzzles et les leçons fonctionnent directement dans le navigateur, sans connexion permanente." }
+    },
+    {
+      "@type": "Question",
+      "name": "Comment progresser rapidement aux échecs ?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Combinez le puzzle du jour, les cours interactifs et l'analyse de vos parties. La régularité (série quotidienne) et les quêtes XP vous aident à garder le rythme." }
+    },
+    {
+      "@type": "Question",
+      "name": "Sur quels appareils Masterchessis fonctionne-t-il ?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Sur ordinateur, tablette et mobile, dans tous les navigateurs modernes. L'interface s'adapte automatiquement à la taille de l'écran." }
+    }
+  ]
+}
+</script>
+
 <!-- Google Analytics 4 (grâce à gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-L104LCSLGC"></script>
 <script>
@@ -63,6 +113,7 @@
 </script>
 </head>
 <body>
+<a class="skip-link" href="#appRoot">Aller au contenu principal</a>
 <!-- ===================== NAVIGATION ===================== -->
 <header class="site-header">
   <div class="header-inner">
@@ -82,6 +133,7 @@
       <!-- Espace Admin masqué (accès secret) -->
     </nav>
     <div class="header-user">
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Changer de thème" title="Thème clair / sombre / auto">🌙</button>
       <button class="btn-pro" onclick="app.showProModal()">Go Pro</button>
       <button class="user-chip" id="userChip" type="button" onclick="app.handleUserChip()" aria-label="Mon compte">
         <span class="avatar" id="avatarLetter">J</span>
@@ -91,11 +143,6 @@
     </div>
   </div>
 </header>
-<div id="ad-banner" class="ad-container" style="text-align:center; padding:10px 0; background:#17181c;">
-  <!-- AdSense Placeholder -->
-  <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-XXXXXXXXXXXXXXXX" data-ad-slot="XXXXXXXXXX" data-ad-format="auto" data-full-width-responsive="true"></ins>
-</div>
-
 <!-- ===================== MAIN CONTENT ===================== -->
 <main id="appRoot">
   <!-- Les vues sont injectées dynamiquement par app.js -->
@@ -135,6 +182,8 @@
         <button onclick="app.navigate('home')">Accueil</button>
         <button onclick="app.navigate('profile')">Mes statistiques</button>
         <button onclick="app.navigate('play')">Multijoueur</button>
+        <button onclick="app.showShortcuts()">Raccourcis clavier</button>
+        <button onclick="app.installApp()">📲 Installer l'application</button>
         <span style="color:var(--text-muted);font-size:13px">100% gratuit</span>
       </div>
     </div>
@@ -148,6 +197,7 @@
 <!-- ===================== TOAST / MODALES ===================== -->
 <div id="toastContainer" class="toast-container"></div>
 <div id="modalRoot"></div>
+<button class="back-to-top" id="backToTop" type="button" aria-label="Revenir en haut de la page" title="Revenir en haut">↑</button>
 
 <!-- ===================== CONTENU STATIQUE (SEO / sans JS) =====================
      Permet à Google et aux moteurs de recherche d'indexer le contenu
@@ -170,27 +220,27 @@
   </div>
 </noscript>
 
-<script src="vendor/chess.min.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/storage.js"></script>
-<script src="js/engine.js"></script>
-<script src="data/puzzles.js"></script>
-<script src="data/openings.js"></script>
-<script src="data/lessons.js"></script>
-<script src="data/quotes.js"></script>
-<script src="data/countries.js"></script>
-<script src="js/board.js"></script>
-<script src="js/game.js"></script>
-<script src="js/online.js"></script>
-<script src="js/puzzles.js"></script>
-<script src="js/learn.js"></script>
-<script src="js/analyze.js"></script>
-<script src="js/openings.js"></script>
-<script src="js/review.js"></script>
-<script src="js/auth.js"></script>
-<script src="js/admin.js"></script>
-<script src="js/social.js"></script>
-<script src="js/app.js"></script>
+<script src="vendor/chess.min.js?v=20261130a"></script>
+<script src="js/audio.js?v=20261130a"></script>
+<script src="js/storage.js?v=20261130a"></script>
+<script src="js/engine.js?v=20261130a"></script>
+<script src="data/puzzles.js?v=20261130a"></script>
+<script src="data/openings.js?v=20261130a"></script>
+<script src="data/lessons.js?v=20261130a"></script>
+<script src="data/quotes.js?v=20261130a"></script>
+<script src="data/countries.js?v=20261130a"></script>
+<script src="js/board.js?v=20261130a"></script>
+<script src="js/game.js?v=20261130a"></script>
+<script src="js/online.js?v=20261130a"></script>
+<script src="js/puzzles.js?v=20261130a"></script>
+<script src="js/learn.js?v=20261130a"></script>
+<script src="js/analyze.js?v=20261130a"></script>
+<script src="js/openings.js?v=20261130a"></script>
+<script src="js/review.js?v=20261130a"></script>
+<script src="js/auth.js?v=20261130a"></script>
+<script src="js/admin.js?v=20261130a"></script>
+<script src="js/social.js?v=20261130a"></script>
+<script src="js/app.js?v=20261130a"></script>
 </body>
 </html>
 

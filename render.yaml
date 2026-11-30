@@ -4,6 +4,8 @@ services:
     env: node
     buildCommand: npm install
     startCommand: node server.js
+    autoDeploy: true
+    healthCheckPath: /api/health
     envVars:
       - key: JWT_SECRET
         generateValue: true
@@ -11,6 +13,10 @@ services:
         value: 10000
       - key: APP_URL
         value: https://masterchessis.netlify.app
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: RESEND_API_KEY

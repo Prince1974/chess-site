@@ -593,6 +593,8 @@ const s = Storage.getStats();
         opponent: this._playerNames().top,
         color: this.playerColor
       });
+
+      if (isWin && window.ChessUI && ChessUI.confetti) ChessUI.confetti();
     },
 
     _resign() {

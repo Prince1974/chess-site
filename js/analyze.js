@@ -134,6 +134,10 @@
             <button class="btn btn-primary btn-sm flex-1" id="pgnLoad">Charger le PGN</button>
             <button class="btn btn-sm" id="pgnClear">Effacer</button>
           </div>
+          <div class="flex gap-8 mt-8">
+            <button class="btn btn-sm flex-1" id="pgnCopy" title="Copier la partie au format PGN">📋 Copier</button>
+            <button class="btn btn-sm flex-1" id="pgnDownload" title="Télécharger la partie en .pgn">⬇ Télécharger</button>
+          </div>
           <div class="lab-drop" id="pgnDrop">📥 Glissez-déposez un fichier PGN ici</div>
           <input type="file" id="pgnFile" accept=".pgn,text/plain" style="display:none">
         </div>
@@ -172,6 +176,40 @@
       document.getElementById('pgnClear').addEventListener('click', () => {
         document.getElementById('pgnInput').value = '';
       });
+      document.getElementById('pgnCopy').addEventListener('click', async () => {
+        const pgn = this._exportPgn();
+        if (!pgn) { window.ChessUI && ChessUI.toast('Aucune partie à exporter', 'warn'); return; }
+        try {
+          await navigator.clipboard.writeText(pgn);
+          window.ChessUI && ChessUI.toast('PGN copié dans le presse-papiers', 'success');
+        } catch (e) {
+          document.getElementById('pgnInput').value = pgn;
+          window.ChessUI && ChessUI.toast('PGN placé dans le champ de texte', 'info');
+        }
+      });
+      document.getElementById('pgnDownload').addEventListener('click', () => {
+        const pgn = this._exportPgn();
+        if (!pgn) { window.ChessUI && ChessUI.toast('Aucune partie à exporter', 'warn'); return; }
+        const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'masterchessis-partie-' + new Date().toISOString().slice(0, 10) + '.pgn';
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      // Navigation clavier (←/→, Début/Fin)
+      if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
+      this._keyHandler = (e) => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this._goto(this.currentIndex - 1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); this._goto(this.currentIndex + 1); }
+        else if (e.key === 'Home') { e.preventDefault(); this._goto(0); }
+        else if (e.key === 'End') { e.preventDefault(); this._goto(this.fenHistory.length - 1); }
+      };
+      document.addEventListener('keydown', this._keyHandler);
 
       const fileInput = document.getElementById('pgnFile');
       const drop = document.getElementById('pgnDrop');
@@ -306,7 +344,12 @@
           if (token !== this.analyzeToken) return;
           this.analyzing = false;
           if (res && res.bestMove) {
-            this.bestMoveEl.textContent = res.bestMove;
+            const label = typeof res.bestMove === 'string'
+              ? res.bestMove
+              : (res.bestMove.san || '—');
+            this.bestMoveEl.textContent = label;
+          } else if (res && res.timeout) {
+            this.bestMoveEl.textContent = '—';
           }
           this.statusEl.textContent = `Moteur prêt (${isPro ? 'Analyse Pro active' : 'Mode Standard'})`;
           this.statusEl.className = 'engine-status';
@@ -349,6 +392,16 @@
           this._renderMoveList();
           this._analyze();
         } catch (e) {}
+      }
+    },
+
+    _exportPgn() {
+      try {
+        const c = new Chess();
+        (this.sanHistory || []).forEach(san => { try { c.move(san); } catch (e) {} });
+        return c.pgn();
+      } catch (e) {
+        return '';
       }
     },
 

@@ -14,6 +14,10 @@
     init() {
       Storage.applyTheme();
       this._bindNav();
+      this._bindTheme();
+      this._bindBackToTop();
+      this._bindShortcuts();
+      this._registerServiceWorker();
       this._initRoot();
 
       // Écouter le changement d'URL (Back/Forward)
@@ -155,6 +159,150 @@
       window.addEventListener('resize', () => {
         if (window.innerWidth > 1080) setMenu(false);
       });
+    },
+
+    _bindTheme() {
+      const btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      const labels = {
+        dark: { icon: '🌙', label: 'Thème sombre — cliquer pour le thème clair' },
+        light: { icon: '☀️', label: 'Thème clair — cliquer pour le thème automatique' },
+        auto: { icon: '🌓', label: 'Thème automatique — cliquer pour le thème sombre' }
+      };
+      const sync = () => {
+        const t = Storage.getPrefs().theme || 'dark';
+        const info = labels[t] || labels.dark;
+        btn.textContent = info.icon;
+        btn.setAttribute('aria-label', info.label);
+        btn.setAttribute('title', info.label);
+        btn.setAttribute('aria-pressed', t === 'light' ? 'true' : 'false');
+      };
+      btn.addEventListener('click', () => {
+        const current = Storage.getPrefs().theme || 'dark';
+        const next = current === 'dark' ? 'light' : current === 'light' ? 'auto' : 'dark';
+        Storage.updatePref({ theme: next });
+        sync();
+        if (window.ChessUI) {
+          const msg = next === 'light' ? 'Thème clair activé' : next === 'auto' ? 'Thème automatique activé' : 'Thème sombre activé';
+          ChessUI.toast(msg, 'info', 1200);
+        }
+      });
+      this._syncTheme = sync;
+      sync();
+    },
+
+    _bindBackToTop() {
+      const btn = document.getElementById('backToTop');
+      if (!btn) return;
+      const onScroll = () => btn.classList.toggle('show', window.scrollY > 600);
+      window.addEventListener('scroll', onScroll, { passive: true });
+      btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+      onScroll();
+    },
+
+    _registerServiceWorker() {
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        this._installPrompt = e;
+      });
+      if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    },
+
+    installApp() {
+      if (this._installPrompt) {
+        this._installPrompt.prompt();
+        this._installPrompt.userChoice.then(() => { this._installPrompt = null; }).catch(() => {});
+        return;
+      }
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+        ChessUI.toast('Masterchessis est déjà installé sur cet appareil.', 'info');
+        return;
+      }
+      ChessUI.toast('Pour installer : menu du navigateur → « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».', 'info', 5200);
+    },
+
+    _bindShortcuts() {
+      const go = {
+        h: 'home', j: 'play', p: 'puzzles', l: 'learn',
+        o: 'openings', a: 'analyze', c: 'community', m: 'profile'
+      };
+      document.addEventListener('keydown', (e) => {
+        const t = e.target;
+        const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' || t.isContentEditable ||
+          (t.closest && t.closest('[contenteditable="true"]')));
+        if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+        if (e.key === 'Escape') {
+          const modals = document.querySelectorAll('.modal-overlay');
+          if (modals.length) {
+            modals[modals.length - 1].remove();
+            e.preventDefault();
+          }
+          return;
+        }
+        // Ne pas naviguer derrière une fenêtre modale ouverte.
+        if (document.querySelector('.modal-overlay')) return;
+        if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+          e.preventDefault();
+          this.showShortcuts();
+          return;
+        }
+        if (e.key === 't' || e.key === 'T') {
+          if (!e.shiftKey) {
+            const btn = document.getElementById('themeToggle');
+            if (btn) { e.preventDefault(); btn.click(); }
+          }
+          return;
+        }
+        // Les raccourcis de navigation sont désactivés en pleine partie.
+        if (this.currentRoute === 'play') return;
+        const route = go[e.key.toLowerCase()];
+        if (route && !e.shiftKey) {
+          e.preventDefault();
+          this.navigate(route);
+        }
+      });
+    },
+
+    showShortcuts() {
+      const existing = document.getElementById('shortcutsModal');
+      if (existing) { existing.remove(); return; }
+      const rows = [
+        ['H', 'Accueil'],
+        ['J', 'Jouer'],
+        ['P', 'Puzzles'],
+        ['L', 'Apprendre'],
+        ['O', 'Ouvertures'],
+        ['A', 'Analyser'],
+        ['C', 'Communauté'],
+        ['M', 'Mon profil'],
+        ['T', 'Changer de thème'],
+        ['?', 'Afficher cette aide'],
+        ['Échap', 'Fermer une fenêtre']
+      ];
+      const modal = document.createElement('div');
+      modal.className = 'modal-overlay';
+      modal.id = 'shortcutsModal';
+      modal.innerHTML = `
+        <div class="card modal-content shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+          <div class="flex justify-between items-center mb-15">
+            <h2 id="shortcutsTitle" style="margin:0">⌨️ Raccourcis clavier</h2>
+            <button class="btn btn-sm" id="closeShortcuts" aria-label="Fermer">✖</button>
+          </div>
+          <p class="text-secondary mb-15" style="font-size:13px">Naviguez plus vite sur Masterchessis. Les raccourcis de navigation sont désactivés pendant une partie.</p>
+          <div class="shortcut-list">
+            ${rows.map(([k, v]) => `<div class="shortcut-row"><span>${v}</span><kbd>${k}</kbd></div>`).join('')}
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      const close = () => modal.remove();
+      modal.querySelector('#closeShortcuts').addEventListener('click', close);
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
     },
 
     handleUserChip() {
@@ -417,13 +565,21 @@
 
     _activate(route) {
       this.currentRoute = route;
+      if (route !== 'home' && this._heroTimer) {
+        clearTimeout(this._heroTimer);
+        this._heroTimer = null;
+      }
       document.querySelectorAll('section[data-view]').forEach(s => s.classList.remove('active'));
       const sec = this.sections[route];
       if (sec) sec.classList.add('active');
 
       document.querySelectorAll('.nav-btn[data-route]').forEach(b => {
-        b.classList.toggle('active', b.dataset.route === route);
+        const isActive = b.dataset.route === route;
+        b.classList.toggle('active', isActive);
+        if (isActive) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
       });
+      window.scrollTo({ top: 0, behavior: 'auto' });
 
       const renderers = {
         home: () => this.renderHome(sec),
@@ -488,6 +644,91 @@
     },
 
     // ===================== ACCUEIL =====================
+    _mountHeroBoard(sec) {
+      if (this._heroTimer) { clearTimeout(this._heroTimer); this._heroTimer = null; }
+      const host = sec.querySelector('#heroBoard');
+      if (!host || !window.Chess || !window.ChessBoard) return;
+
+      const moves = 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#'.split(' ');
+      const moveEl = sec.querySelector('#heroBoardMove');
+      const capEl = sec.querySelector('#heroBoardCaption');
+      const captions = {
+        0: 'Le mat de Légal · Paris, 1750',
+        3: 'Les Blancs développent et visent f7',
+        8: 'Le piège se referme sur la dame',
+        12: 'Sacrifice de dame, mat imparable'
+      };
+
+      let chess = new Chess();
+      const board = new ChessBoard({
+        container: host,
+        chess,
+        interactive: false,
+        orientation: 'w',
+        showCoords: false
+      });
+
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let i = 0;
+      const total = moves.length;
+      const updateLabel = () => {
+        if (moveEl) moveEl.textContent = `${Math.min(Math.ceil(i / 2), Math.ceil(total / 2))} / ${Math.ceil(total / 2)}`;
+        if (capEl) {
+          let text = captions[0];
+          Object.keys(captions).forEach(k => { if (i >= Number(k)) text = captions[k]; });
+          capEl.textContent = text;
+        }
+      };
+
+      if (reduced) {
+        while (i < total) {
+          try { chess.move(moves[i]); } catch (e) { break; }
+          i++;
+        }
+        board.setChess(chess);
+        const hist = chess.history({ verbose: true });
+        const last = hist[hist.length - 1];
+        if (last) board.highlightLastMove(last.from, last.to);
+        i = total;
+        updateLabel();
+        return;
+      }
+
+      const tick = () => {
+        if (!document.body.contains(host) || this.currentRoute !== 'home') return;
+        if (i >= total) {
+          this._heroTimer = setTimeout(() => {
+            chess = new Chess();
+            board.setChess(chess);
+            i = 0;
+            updateLabel();
+            this._heroTimer = setTimeout(tick, 900);
+          }, 2800);
+          return;
+        }
+        try {
+          const m = chess.move(moves[i]);
+          board.setChess(chess);
+          if (m) board.highlightLastMove(m.from, m.to);
+          i++;
+          updateLabel();
+        } catch (e) {
+          i = total;
+        }
+        this._heroTimer = setTimeout(tick, 950);
+      };
+      this._heroTimer = setTimeout(tick, 700);
+    },
+
+    quickStartAI(time, inc) {
+      const level = Math.max(1, Math.min(10, Storage.getLevel().level || 5));
+      this.navigate('play');
+      setTimeout(() => {
+        this.startGame('ai', { level, time: time || 5, increment: inc || 0, color: 'w' });
+        if (window.ChessUI) ChessUI.toast(`Partie ${time} min · Niveau ${level}`, 'success', 1600);
+      }, 90);
+    },
+
     renderHome(sec) {
       sec.innerHTML = '';
       const stats = Storage.getStats();
@@ -516,35 +757,93 @@
 
       // --- Hero ---
       const hero = document.createElement('div');
-      hero.className = 'hero';
+      hero.className = 'hero hero-split';
       hero.innerHTML = `
-        <span class="hero-badge"><span class="dot"></span> Niveau ${lvl.level} · ${lvl.title}</span>
-        <h1>Jouez, apprenez,<br><span class="text-accent">progressez</span></h1>
-        <p>L'académie d'échecs interactive : affrontez l'IA ou vos amis, résolvez des puzzles et progressez avec un coach virtuel.</p>
-        <div class="hero-btns">
-          <button class="btn btn-cta" data-go="play">♟ Jouer maintenant</button>
-          <button class="btn btn-blue" data-go="puzzles">🧩 Puzzles tactiques</button>
-          <button class="btn" data-go="learn">📚 Continuer l'apprentissage</button>
-          <button class="btn btn-secondary" data-go="community">🌍 Rejoindre le club</button>
-        </div>
-        <div class="hero-trust">
-          <span>🔥 Série <b>${streak.count} jour${streak.count > 1 ? 's' : ''}</b></span>
-          <span class="sep"></span>
-          <span>⭐ <b>${lvl.currentXp}</b> XP</span>
-          <span class="sep"></span>
-          <span>🧩 <b>${puzzles.length}</b> puzzles</span>
-          <span class="sep"></span>
-          <span>📚 <b>${lessons.length}</b> leçons</span>
-        </div>
-        <div style="max-width:420px;margin:24px auto 0">
-          <div class="flex justify-between" style="font-size:12px;color:var(--text-secondary)">
-            <span>Progression du niveau</span>
-            <span><b>${lvl.xpInLevel}/${lvl.xpNeeded} XP</b></span>
+        <div class="hero-copy">
+          <span class="hero-badge"><span class="dot"></span> Niveau ${lvl.level} · ${lvl.title}</span>
+          <h1>Jouez, apprenez,<br><span class="text-accent">progressez</span></h1>
+          <p>L'académie d'échecs interactive : affrontez l'IA ou vos amis, résolvez des puzzles et progressez avec un coach virtuel.</p>
+          <div class="hero-btns">
+            <button class="btn btn-cta" data-go="play">♟ Jouer maintenant</button>
+            <button class="btn btn-blue" data-go="puzzles">🧩 Puzzles tactiques</button>
+            <button class="btn" data-go="learn">📚 Continuer l'apprentissage</button>
+            <button class="btn btn-secondary" data-go="community">🌍 Rejoindre le club</button>
           </div>
-          <div class="progress-track mt-5"><div class="progress-fill" style="width:${lvl.progressPct}%"></div></div>
+          <div class="hero-trust">
+            <span>🔥 Série <b>${streak.count} jour${streak.count > 1 ? 's' : ''}</b></span>
+            <span class="sep"></span>
+            <span>⭐ <b>${lvl.currentXp}</b> XP</span>
+            <span class="sep"></span>
+            <span>🧩 <b>${puzzles.length}</b> puzzles</span>
+            <span class="sep"></span>
+            <span>📚 <b>${lessons.length}</b> leçons</span>
+          </div>
+          <div class="hero-progress">
+            <div class="flex justify-between" style="font-size:12px;color:var(--text-secondary)">
+              <span>Progression du niveau</span>
+              <span><b>${lvl.xpInLevel}/${lvl.xpNeeded} XP</b></span>
+            </div>
+            <div class="progress-track mt-5"><div class="progress-fill" style="width:${lvl.progressPct}%"></div></div>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <div class="hero-board-card">
+            <div class="hero-board-head">
+              <span class="live-dot"></span>
+              <span>La miniature du jour</span>
+              <span class="hero-board-move" id="heroBoardMove">1 / 7</span>
+            </div>
+            <div class="hero-board" id="heroBoard"></div>
+            <div class="hero-board-foot">
+              <span id="heroBoardCaption">Le mat de Légal · Paris, 1750</span>
+              <button class="hero-board-cta" type="button" data-go="play">Jouer →</button>
+            </div>
+          </div>
+          <div class="hero-float hero-float-1">🏆 +12 Elo</div>
+          <div class="hero-float hero-float-2">🧩 Puzzle résolu</div>
         </div>
       `;
       sec.appendChild(hero);
+      this._mountHeroBoard(sec);
+
+      // --- Démarrage rapide ---
+      const quickCadences = [
+        { time: 1, inc: 0, label: '1 min', desc: 'Bullet', icon: '💨' },
+        { time: 3, inc: 0, label: '3 min', desc: 'Blitz', icon: '⚡' },
+        { time: 5, inc: 0, label: '5 min', desc: 'Blitz', icon: '⏱️' },
+        { time: 10, inc: 0, label: '10 min', desc: 'Rapide', icon: '🕐' },
+        { time: 15, inc: 10, label: '15+10', desc: 'Classique', icon: '🏛️' },
+        { time: 30, inc: 0, label: '30 min', desc: 'Longue', icon: '🧘' }
+      ];
+      const quick = document.createElement('div');
+      quick.className = 'home-section';
+      quick.innerHTML = `
+        <div class="quick-play-card">
+          <div class="quick-play-head">
+            <div>
+              <div class="eyebrow">Partie express</div>
+              <h2 class="section-title"><span class="ico">⚡</span> Jouez en un clic</h2>
+              <div class="section-sub">Choisissez une cadence : l'IA s'aligne automatiquement sur votre niveau (${lvl.level} · ${lvl.title}).</div>
+            </div>
+            <span class="badge badge-green">Gratuit · sans inscription</span>
+          </div>
+          <div class="quick-play-grid">
+            ${quickCadences.map(c => `
+              <button class="quick-play-btn" type="button" data-quick-time="${c.time}" data-quick-inc="${c.inc}">
+                <span class="qp-ico">${c.icon}</span>
+                <b>${c.label}</b>
+                <small>${c.desc}</small>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      sec.appendChild(quick);
+      quick.querySelectorAll('[data-quick-time]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.quickStartAI(parseInt(btn.dataset.quickTime, 10), parseInt(btn.dataset.quickInc, 10));
+        });
+      });
 
       // --- Puzzle du jour + citation ---
       const dailySection = document.createElement('div');
@@ -748,6 +1047,189 @@
         featuresGrid.appendChild(card);
       });
 
+      // --- Pourquoi Masterchessis ---
+      const values = document.createElement('div');
+      values.className = 'home-section';
+      values.innerHTML = `
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Pourquoi Masterchessis</div>
+            <h2 class="section-title"><span class="ico">💡</span> Conçu pour progresser, pas seulement pour jouer</h2>
+            <div class="section-sub">Tout ce qu'il faut pour transformer chaque partie en progrès concret.</div>
+          </div>
+        </div>
+        <div class="value-grid">
+          <div class="value-card">
+            <div class="value-ico">🎁</div>
+            <h3>Gratuit, sans inscription</h3>
+            <p>Jouez, apprenez et analysez immédiatement. Votre progression est sauvegardée dans votre navigateur, sans formulaire.</p>
+          </div>
+          <div class="value-card">
+            <div class="value-ico">⚙️</div>
+            <h3>Moteur Stockfish embarqué</h3>
+            <p>10 niveaux d'IA et une analyse locale qui tourne directement dans votre navigateur : rapide et respectueuse de vos données.</p>
+          </div>
+          <div class="value-card">
+            <div class="value-ico">📈</div>
+            <h3>Progression guidée</h3>
+            <p>XP, séries, quêtes quotidiennes, succès et cours interactifs : un parcours clair du premier coup à la première victoire.</p>
+          </div>
+          <div class="value-card">
+            <div class="value-ico">🌍</div>
+            <h3>Communauté & multijoueur</h3>
+            <p>Défiez un ami par code, trouvez un adversaire en un clic et grimpez dans le classement régional.</p>
+          </div>
+        </div>
+      `;
+      sec.appendChild(values);
+
+      // --- Méthode & parcours de progression ---
+      const coachTips = [
+        'Avant chaque coup, vérifie les menaces de ton adversaire : la moitié des erreurs viennent d\'une menace ignorée.',
+        'Développe tes pièces vers le centre avant de lancer une attaque. Un cavalier au bord est un cavalier qui dort.',
+        'Dans les finales de pions, le roi devient une pièce d\'attaque : active-le tôt.',
+        'Ne joue pas un coup simplement parce qu\'il est possible : demande-toi ce qu\'il change dans la position.',
+        'Une pièce clouée sur le roi ne peut pas défendre : cherche toujours les clouages et les enfilades.',
+        'Échange les pièces quand tu es en avance matériel, pas quand tu attaques.',
+        'Après chaque partie, note une seule erreur à corriger. C\'est plus efficace que de tout revoir.',
+        'Les pions passés doivent être poussés. Un pion passé bloqué devient une faiblesse.'
+      ];
+      this._coachIdx = Math.floor(Date.now() / 86400000) % coachTips.length;
+      const stage = lvl.level <= 3 ? 1 : lvl.level <= 7 ? 2 : 3;
+      const method = document.createElement('div');
+      method.className = 'home-section';
+      method.innerHTML = `
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">La méthode Masterchessis</div>
+            <h2 class="section-title"><span class="ico">🧭</span> Trois habitudes, de vrais progrès</h2>
+            <div class="section-sub">Comme dans un club d'échecs : on apprend, on pratique, puis on analyse ses propres parties.</div>
+          </div>
+        </div>
+        <div class="method-grid">
+          <div class="method-card">
+            <span class="method-step">01</span>
+            <div class="method-ico">📚</div>
+            <h3>Apprendre</h3>
+            <p>Des cours guidés pas-à-pas, du mat élémentaire aux plans stratégiques, avec un coach virtuel qui explique chaque idée.</p>
+            <button class="btn btn-sm" data-go="learn">Ouvrir l'académie →</button>
+          </div>
+          <div class="method-card">
+            <span class="method-step">02</span>
+            <div class="method-ico">🎯</div>
+            <h3>S'entraîner</h3>
+            <p>Puzzles classés par thème, puzzle du jour et Puzzle Rush pour transformer la tactique en réflexe automatique.</p>
+            <button class="btn btn-sm" data-go="puzzles">Lancer un puzzle →</button>
+          </div>
+          <div class="method-card">
+            <span class="method-step">03</span>
+            <div class="method-ico">🔬</div>
+            <h3>Analyser</h3>
+            <p>Rejouez vos parties coup par coup avec l'évaluation Stockfish et repérez précisément ce qui a fait la différence.</p>
+            <button class="btn btn-sm" data-go="analyze">Analyser une partie →</button>
+          </div>
+        </div>
+        <div class="coach-roadmap">
+          <div class="coach-card">
+            <span class="story-kicker">LE MOT DU COACH</span>
+            <p class="coach-tip" id="coachTip">${coachTips[this._coachIdx]}</p>
+            <div class="coach-actions">
+              <button class="btn btn-sm btn-primary" id="nextCoachTip" type="button">💡 Nouveau conseil</button>
+              <button class="btn btn-sm" data-go="learn" type="button">Voir la leçon associée</button>
+            </div>
+          </div>
+          <div class="roadmap-card">
+            <div class="flex justify-between items-center mb-10">
+              <div>
+                <div class="eyebrow">Votre parcours</div>
+                <h3 style="margin-top:4px">Niveau ${lvl.level} · ${lvl.title}</h3>
+              </div>
+              <span class="badge badge-green">${lvl.progressPct}%</span>
+            </div>
+            <div class="roadmap-track">
+              <div class="roadmap-stage ${stage === 1 ? 'active' : stage > 1 ? 'done' : ''}">
+                <b>Débutant</b><small>Règles · mats de base · fourchettes</small>
+              </div>
+              <div class="roadmap-stage ${stage === 2 ? 'active' : stage > 2 ? 'done' : ''}">
+                <b>Intermédiaire</b><small>Ouvertures · plans · finales</small>
+              </div>
+              <div class="roadmap-stage ${stage === 3 ? 'active' : ''}">
+                <b>Avancé</b><small>Calcul · stratégie · analyse</small>
+              </div>
+            </div>
+            <div class="progress-track mt-15"><div class="progress-fill" style="width:${lvl.progressPct}%"></div></div>
+            <div class="text-muted mt-5" style="font-size:11.5px">${lvl.xpInLevel}/${lvl.xpNeeded} XP avant le niveau suivant</div>
+          </div>
+        </div>
+      `;
+      sec.appendChild(method);
+      const nextTip = method.querySelector('#nextCoachTip');
+      if (nextTip) {
+        nextTip.addEventListener('click', () => {
+          this._coachIdx = (this._coachIdx + 1) % coachTips.length;
+          const el = method.querySelector('#coachTip');
+          if (el) {
+            el.classList.remove('tip-in');
+            void el.offsetWidth;
+            el.textContent = coachTips[this._coachIdx];
+            el.classList.add('tip-in');
+          }
+        });
+      }
+
+      // --- FAQ ---
+      const faq = document.createElement('div');
+      faq.className = 'home-section';
+      faq.innerHTML = `
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Questions fréquentes</div>
+            <h2 class="section-title"><span class="ico">❓</span> Tout ce que vous devez savoir</h2>
+          </div>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Masterchessis est-il vraiment gratuit ?</summary>
+            <div class="faq-body">Oui. Jouer contre l'IA, résoudre les puzzles, suivre les cours, explorer les ouvertures et analyser vos parties sont gratuits et sans inscription. Une offre Pro optionnelle ajoute des outils d'analyse avancés.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Faut-il créer un compte pour jouer ?</summary>
+            <div class="faq-body">Non. Votre progression est sauvegardée automatiquement dans votre navigateur. Un compte est seulement utile pour retrouver votre profil, vos amis et le classement en ligne sur plusieurs appareils.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Puis-je jouer hors ligne ?</summary>
+            <div class="faq-body">Oui, une fois la page chargée. Le moteur Stockfish, les puzzles et les leçons fonctionnent directement dans le navigateur, sans connexion permanente.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Comment progresser rapidement aux échecs ?</summary>
+            <div class="faq-body">Combinez le puzzle du jour, les cours interactifs et l'analyse de vos parties. La régularité (série quotidienne) et les quêtes XP vous aident à garder le rythme. <button class="btn btn-sm btn-primary" data-go="puzzles" style="margin-left:6px">Commencer un puzzle</button></div>
+          </details>
+          <details class="faq-item">
+            <summary>Sur quels appareils Masterchessis fonctionne-t-il ?</summary>
+            <div class="faq-body">Sur ordinateur, tablette et mobile, dans tous les navigateurs modernes. L'interface s'adapte automatiquement à la taille de l'écran.</div>
+          </details>
+        </div>
+      `;
+      sec.appendChild(faq);
+
+      // --- CTA final ---
+      const cta = document.createElement('div');
+      cta.className = 'home-section';
+      cta.innerHTML = `
+        <div class="final-cta-card">
+          <div>
+            <div class="eyebrow">Prêt à jouer ?</div>
+            <h2>Votre prochaine victoire commence ici.</h2>
+            <p>Une partie, un puzzle, une leçon : tout est gratuit et prêt en un clic. Commencez maintenant, sans inscription.</p>
+          </div>
+          <div class="final-cta-actions">
+            <button class="btn btn-cta" data-go="play">♟ Jouer maintenant</button>
+            <button class="btn btn-blue" data-go="puzzles">🧩 Puzzle du jour</button>
+          </div>
+        </div>
+      `;
+      sec.appendChild(cta);
+
       // Aperçu du plateau du puzzle du jour
       if (daily) {
         const host = sec.querySelector('#dailyBoard');
@@ -797,6 +1279,7 @@
       const stats = Storage.getStats();
       const elo = Storage.getElo();
       const streak = Storage.getStreak();
+      const lvl = Storage.getLevel();
 
       const arena = document.createElement('div');
       arena.className = 'arena';
@@ -812,6 +1295,18 @@
             <div class="record-tile"><span>Parties</span><b>${stats.games}</b></div>
             <div class="record-tile"><span>Série</span><b>🔥 ${streak.count}</b></div>
           </div>
+        </div>
+
+        <div class="play-quickstart">
+          <span class="pq-label">⚡ Démarrage rapide vs IA</span>
+          <div class="pq-btns">
+            <button class="pq-btn" type="button" data-quick-time="1" data-quick-inc="0"><b>1 min</b><small>Bullet</small></button>
+            <button class="pq-btn" type="button" data-quick-time="3" data-quick-inc="0"><b>3 min</b><small>Blitz</small></button>
+            <button class="pq-btn" type="button" data-quick-time="5" data-quick-inc="0"><b>5 min</b><small>Blitz</small></button>
+            <button class="pq-btn" type="button" data-quick-time="10" data-quick-inc="0"><b>10 min</b><small>Rapide</small></button>
+            <button class="pq-btn" type="button" data-quick-time="15" data-quick-inc="10"><b>15+10</b><small>Classique</small></button>
+          </div>
+          <span class="pq-level">Niveau ${lvl.level} · ${lvl.title}</span>
         </div>
 
         <div class="card arena-shell">
@@ -833,6 +1328,12 @@
         </div>
       `;
       sec.appendChild(arena);
+
+      arena.querySelectorAll('[data-quick-time]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.quickStartAI(parseInt(btn.dataset.quickTime, 10), parseInt(btn.dataset.quickInc, 10));
+        });
+      });
 
       this.playCard = arena;
       this._renderAISetup();
@@ -1839,6 +2340,15 @@
               <option value="sunset" ${prefs.accent === 'sunset' ? 'selected' : ''}>Coucher de soleil</option>
             </select>
           </div>
+
+          <div class="form-group">
+            <label class="mb-5 block text-muted" style="font-size:13px">Thème de l'interface</label>
+            <select class="input" id="prefTheme">
+              <option value="dark" ${(prefs.theme || 'dark') === 'dark' ? 'selected' : ''}>Sombre</option>
+              <option value="light" ${prefs.theme === 'light' ? 'selected' : ''}>Clair</option>
+              <option value="auto" ${prefs.theme === 'auto' ? 'selected' : ''}>Automatique (système)</option>
+            </select>
+          </div>
         </div>
 
         <div class="divider my-15"></div>
@@ -1876,12 +2386,14 @@
           board: settingsCard.querySelector('#prefBoardTheme').value,
           pieceStyle: settingsCard.querySelector('#prefPieceStyle').value,
           accent: settingsCard.querySelector('#prefAccent').value,
+          theme: settingsCard.querySelector('#prefTheme').value,
           sound: settingsCard.querySelector('#prefSound').checked,
           showCoords: settingsCard.querySelector('#prefCoords').checked,
           showLegalMoves: settingsCard.querySelector('#prefLegal').checked,
           autoPromote: settingsCard.querySelector('#prefPromote').checked
         };
         Storage.updatePref(newPrefs);
+        if (this._syncTheme) this._syncTheme();
         ChessUI.toast('Préférences mises à jour', 'success', 1000);
       };
 
@@ -1962,12 +2474,44 @@
     toast(msg, type, ms) {
       const box = document.getElementById('toastContainer');
       if (!box) return;
+      box.setAttribute('aria-live', 'polite');
+      box.setAttribute('aria-atomic', 'false');
       const t = document.createElement('div');
       t.className = 'toast ' + (type || 'info');
       t.textContent = msg;
       box.appendChild(t);
       setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; }, ms || 2600);
       setTimeout(() => t.remove(), ms || 3000);
+    },
+
+    confetti(count) {
+      try {
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) return;
+        let layer = document.getElementById('confettiLayer');
+        if (!layer) {
+          layer = document.createElement('div');
+          layer.id = 'confettiLayer';
+          layer.className = 'confetti-layer';
+          layer.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(layer);
+        }
+        const colors = ['#35e0a1', '#5b9dff', '#f5c76a', '#b48cff', '#ff6b6b', '#4fd1e0'];
+        const total = count || 90;
+        for (let i = 0; i < total; i++) {
+          const p = document.createElement('span');
+          p.className = 'confetti-piece';
+          p.style.left = (Math.random() * 100) + 'vw';
+          p.style.background = colors[(Math.random() * colors.length) | 0];
+          p.style.animationDelay = (Math.random() * 0.5) + 's';
+          p.style.animationDuration = (1.9 + Math.random() * 1.6) + 's';
+          p.style.width = (6 + Math.random() * 6) + 'px';
+          p.style.height = (10 + Math.random() * 8) + 'px';
+          p.style.transform = 'rotate(' + (Math.random() * 360) + 'deg)';
+          layer.appendChild(p);
+        }
+        setTimeout(() => { if (layer && layer.parentNode) layer.remove(); }, 4200);
+      } catch (e) { /* non bloquant */ }
     }
   };
   window.ChessUI = ChessUI;

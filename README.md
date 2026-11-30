@@ -13,6 +13,10 @@ interactifs et analysez vos parties.
 - 📚 **Leçons** : cours progressifs du débutant à l'avancé, exemples interactifs
 - ♟ **Ouvertures** : explorateur de 20 grandes ouvertures avec idées stratégiques
 - 📊 **Analyse** : barre d'évaluation et meilleur coup par Stockfish, import PGN
+- 📱 **PWA installable** : service worker, hors-ligne et icônes dédiées
+- 🌓 **Thèmes** : sombre, clair ou automatique, avec couleurs d'accent au choix
+- ⌨️ **Raccourcis clavier** : navigation rapide, touche `?` pour l'aide
+- 🎉 **Micro-interactions** : confettis de victoire, animations et toasts accessibles
 
 ## 🚀 Démarrage rapide
 

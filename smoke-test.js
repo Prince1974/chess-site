@@ -11,6 +11,17 @@ const { JSDOM } = require('jsdom');
 const root = __dirname;
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
+const requiredAssets = [
+  'vendor/stockfish/stockfish.wasm.js',
+  'vendor/stockfish/stockfish.wasm'
+];
+for (const asset of requiredAssets) {
+  if (!fs.existsSync(path.join(root, asset))) {
+    console.error('Asset manquant : ' + asset);
+    process.exit(1);
+  }
+}
+
 // Liste des scripts dans l'ordre du HTML
 const scripts = [
   'vendor/chess.min.js',
@@ -54,6 +65,9 @@ const dom = new JSDOM(html, {
 
 const { window } = dom;
 const { document } = window;
+
+// jsdom n'implémente pas le défilement : on le neutralise pour les tests.
+window.scrollTo = () => {};
 
 // Exécuter tous les scripts dans le contexte du DOM
 for (const s of scripts) {

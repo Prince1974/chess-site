@@ -403,6 +403,10 @@
           if (this.stockfish) this.stockfish.terminate(); // Cleanup potential existing worker
           this.stockfish = new Worker('vendor/stockfish/stockfish.wasm.js');
           this.stockfish.onmessage = (e) => this._onSfMessage(e);
+          this.stockfish.onerror = (e) => {
+            console.warn('Stockfish worker error:', e && e.message ? e.message : e);
+            this.sfAvailable = false;
+          };
           this.stockfish.postMessage('uci');
           this.sfAvailable = true;
           console.log('Stockfish init success');
@@ -442,21 +446,31 @@
 
       return new Promise((resolve) => {
         const level = (opts && opts.level != null) ? Math.max(1, Math.min(10, opts.level)) : 5;
-        // Mappage niveau -> skill level (0-20) et profondeur
         const skill = (level - 1) * 2;
         const depth = Math.min(level + 2, 12);
+        let settled = false;
+
+        const finish = (move) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.stockfish.removeEventListener('message', listener);
+          resolve(move);
+        };
+
+        const timer = setTimeout(() => {
+          try { this.stockfish.postMessage('stop'); } catch (e) {}
+          this._getMinimaxMove(fen, opts).then(finish);
+        }, (opts && opts.timeout) || 8000);
 
         this.stockfish.postMessage(`setoption name Skill Level value ${skill}`);
         this.stockfish.postMessage(`position fen ${fen}`);
         this.stockfish.postMessage(`go depth ${depth}`);
 
         const listener = (e) => {
-          if (e.data.startsWith('bestmove')) {
-            this.stockfish.removeEventListener('message', listener);
+          if (e.data && e.data.startsWith('bestmove')) {
             const parts = e.data.split(' ');
             const uci = parts[1];
-            
-            // Conversion UCI -> SAN pour une meilleure compatibilité et affichage
             try {
               const tempG = new Chess(fen);
               const m = tempG.move({
@@ -464,9 +478,9 @@
                 to: uci.slice(2, 4),
                 promotion: uci[4] || undefined
               });
-              resolve(m ? m.san : uci);
+              finish(m ? m.san : uci);
             } catch (err) {
-              resolve(uci);
+              finish(uci);
             }
           }
         };
@@ -540,17 +554,29 @@
       return new Promise((resolve) => {
         const depth = (opts && opts.depth) ? opts.depth : 12;
 
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.stockfish.removeEventListener('message', listener);
+          if (result && result.timeout) {
+            try { this.stockfish.postMessage('stop'); } catch (e) {}
+          }
+          resolve(result);
+        };
+        const timeout = (opts && opts.timeout) || 12000;
+        const timer = setTimeout(() => finish({ bestMove: null, timeout: true }), timeout);
+
         const listener = (e) => {
           const line = e.data;
+          if (!line) return;
           if (line.includes('info depth')) {
             const info = this._parseSfInfo(line);
             if (info && opts && opts.onInfo) opts.onInfo(info);
           }
           if (line.startsWith('bestmove')) {
-            this.stockfish.removeEventListener('message', listener);
             const uci = line.split(' ')[1];
-            
-            // Conversion UCI -> SAN pour une meilleure compatibilité et affichage dans la vue Analyse
             let san = uci;
             try {
               const tempG = new Chess(fen);
@@ -561,8 +587,7 @@
               });
               if (m) san = m.san;
             } catch (err) {}
-            
-            resolve({ bestMove: san });
+            finish({ bestMove: san });
           }
         };
         this.stockfish.addEventListener('message', listener);
@@ -590,9 +615,10 @@
       return new Promise((resolve) => {
         this._getMinimaxMove(fen, { level }).then(m => {
           const g = new Chess(fen);
-          const info = { score: evaluateBoard(g), scoreKind: 'cp', depth: level >= 8 ? 4 : 2, bestMove: m };
+          const san = (m && typeof m === 'object' && m.san) ? m.san : m;
+          const info = { score: evaluateBoard(g), scoreKind: 'cp', depth: level >= 8 ? 4 : 2, bestMove: san };
           if (opts && opts.onInfo) opts.onInfo(info);
-          resolve({ bestMove: m, info });
+          resolve({ bestMove: san, info });
         });
       });
     },

@@ -1,8 +1,6 @@
 # Dépendances
 node_modules/
 
-# Vendor lourd (Stockfish WASM)
-vendor/stockfish/
 masterchess.sqlite
 
 # Divers

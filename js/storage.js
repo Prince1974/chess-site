@@ -316,7 +316,8 @@
         showCoords: true,
         showLegalMoves: true,
         animations: true,
-        accent: 'emerald' // 'emerald' | 'azure' | 'violet' | 'sunset'
+        accent: 'emerald', // 'emerald' | 'azure' | 'violet' | 'sunset'
+        theme: 'dark' // 'dark' | 'light' | 'auto'
       });
     },
     setPrefs(p) {
@@ -353,6 +354,27 @@
       // Thème d'accentuation de l'interface
       ['emerald', 'azure', 'violet', 'sunset'].forEach(a => document.body.classList.remove('accent-' + a));
       document.body.classList.add('accent-' + (p.accent || 'emerald'));
+
+      // Thème clair / sombre / automatique
+      const prefTheme = p.theme || 'dark';
+      let resolvedTheme = prefTheme;
+      if (prefTheme === 'auto') {
+        resolvedTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+      }
+      const isLight = resolvedTheme === 'light';
+      root.classList.toggle('theme-light', isLight);
+      document.body.classList.toggle('theme-light', isLight);
+      root.style.colorScheme = isLight ? 'light' : 'dark';
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', isLight ? '#f4f6fa' : '#0a0d14');
+
+      // Réagir aux changements système quand le thème est automatique
+      if (prefTheme === 'auto' && window.matchMedia && !this._themeMediaBound) {
+        this._themeMediaBound = true;
+        try {
+          window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => this.applyTheme());
+        } catch (e) { /* anciens navigateurs */ }
+      }
 
       // Synchroniser le son avec les préférences
       if (window.Sound) Sound.enabled = p.sound !== false;

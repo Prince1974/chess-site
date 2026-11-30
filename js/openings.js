@@ -41,7 +41,10 @@
 
         <div class="puzzle-layout" style="align-items:flex-start">
           <div class="puzzle-panel">
-            <input class="input mb-10" id="openingsSearch" placeholder="🔍 Filtrer par nom, code ECO (ex: B20) ou coup...">
+            <div class="opening-tools">
+              <input class="input" id="openingsSearch" placeholder="🔍 Filtrer par nom, code ECO (ex: B20) ou coup...">
+              <button class="btn btn-sm" id="openingsRandom" type="button" title="Ouvrir une ouverture au hasard">🎲 Au hasard</button>
+            </div>
             <div class="opening-list card" id="openingsList" style="max-height: 580px; overflow-y: auto;"></div>
           </div>
           <div class="puzzle-panel" id="openingDetailCol"></div>
@@ -64,9 +67,39 @@
       });
 
       this.searchEl.addEventListener('input', () => this._renderList(this.searchEl.value));
+      this.searchEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && this._lastFiltered && this._lastFiltered.length) {
+          e.preventDefault();
+          this._selectOpening(this._lastFiltered[0]);
+        }
+      });
+
+      const randomBtn = wrap.querySelector('#openingsRandom');
+      if (randomBtn) {
+        randomBtn.addEventListener('click', () => {
+          const pool = (this._lastFiltered && this._lastFiltered.length) ? this._lastFiltered : this.openings;
+          if (!pool.length) return;
+          this._selectOpening(pool[Math.floor(Math.random() * pool.length)]);
+        });
+      }
 
       this._renderList('');
       this._renderDetail(this.openings[0]);
+    },
+
+    _selectOpening(o) {
+      if (!o) return;
+      this.active = o;
+      if (this.searchEl) this.searchEl.value = '';
+      this.currentFilter = 'all';
+      const wrap = this.container.querySelector('.openings-wrapper');
+      if (wrap) {
+        wrap.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('btn-cta', b.dataset.filter === 'all'));
+      }
+      this._renderList('');
+      this._renderDetail(o);
+      const list = this.container.querySelector('#openingsList');
+      if (list) list.scrollTop = 0;
     },
 
     _renderList(query) {
@@ -78,7 +111,7 @@
         // Filtre catégorie
         if (this.currentFilter === 'e4' && o.moves[0] !== 'e4') return false;
         if (this.currentFilter === 'd4' && o.moves[0] !== 'd4') return false;
-        if (this.currentFilter === 'flank' && o.moves[0] === 'e4' || (this.currentFilter === 'flank' && o.moves[0] === 'd4')) return false;
+        if (this.currentFilter === 'flank' && (o.moves[0] === 'e4' || o.moves[0] === 'd4')) return false;
 
         // Recherche texte
         if (!query) return true;
@@ -89,6 +122,8 @@
           (o.ideas && o.ideas.toLowerCase().includes(query))
         );
       });
+
+      this._lastFiltered = filtered;
 
       if (!filtered.length) {
         list.innerHTML = '<div class="text-muted center p-15">Aucune ouverture ne correspond aux critères.</div>';

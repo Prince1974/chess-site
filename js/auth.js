@@ -10,11 +10,13 @@
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   function baseUrl() {
-    if (window.Online && Online.getBackendUrl) return Online.getBackendUrl();
     const custom = localStorage.getItem('masterchess_backend_url');
     if (custom && custom.trim()) return custom.trim().replace(/\/+$/, '');
     if (window.MASTERCHESS_BACKEND) return String(window.MASTERCHESS_BACKEND).replace(/\/+$/, '');
-    return '';
+    const host = location.hostname;
+    if (host.endsWith('.netlify.app') || host.endsWith('.onrender.com')) return '';
+    if (window.Online && Online.getBackendUrl) return Online.getBackendUrl();
+    return 'https://masterchessis.onrender.com';
   }
 
   function esc(s) {

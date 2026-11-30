@@ -167,7 +167,6 @@ body { display:flex; flex-direction:column; min-height:100vh; }
   cursor: pointer;
 }
 
-.ad-container { min-height: 100px; border-bottom: 1px solid var(--border); }
 
 /* ===================== Main ===================== */
 main {

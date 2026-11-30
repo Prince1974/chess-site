@@ -364,15 +364,22 @@ const allowedOrigins = [
   'http://localhost:5500'
 ];
 
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (origin.endsWith('.netlify.app') || origin.endsWith('.onrender.com')) return true;
+  try {
+    const host = new URL(origin).hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+  } catch (e) {}
+  return false;
+}
+
 app.set('trust proxy', 1);
 
 app.use(cors({
   origin: function (origin, callback) {
-    if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.netlify.app') || origin.endsWith('.onrender.com')) {
-      callback(null, true);
-    } else {
-      callback(null, true);
-    }
+    callback(null, isAllowedOrigin(origin));
   },
   credentials: true
 }));
@@ -1069,7 +1076,9 @@ app.get('/api/admin/stats', adminMiddleware, async (req, res) => {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: function (origin, callback) {
+      callback(null, isAllowedOrigin(origin));
+    },
     credentials: true
   }
 });
