@@ -299,6 +299,39 @@
       return state;
     },
 
+    _evalGraph(s) {
+      const details = (s && s.details) || [];
+      if (details.length < 2) return '';
+      const mid = 28;
+      const limit = 700;
+      const n = details.length;
+      const xFor = (i) => 1.5 + (i / (n - 1)) * 97;
+      const yFor = (cp) => mid - (clamp(cp, -limit, limit) / limit) * (mid - 3);
+      const pts = details.map((d, i) => `${xFor(i).toFixed(2)},${yFor(d.evalAfter).toFixed(2)}`).join(' ');
+      const area = `${xFor(0).toFixed(2)},${mid} ${pts} ${xFor(n - 1).toFixed(2)},${mid}`;
+      const markers = details.map((d, i) => {
+        if (!['brilliant', 'inaccuracy', 'mistake', 'blunder'].includes(d.verdict)) return '';
+        const cx = xFor(i).toFixed(2);
+        const cy = yFor(d.evalAfter).toFixed(2);
+        return `<circle class="revg-marker" data-ply="${d.ply}" cx="${cx}" cy="${cy}" r="1.8" fill="${LABELS[d.verdict].color}" stroke="#0b0d10" stroke-width=".35"><title>${esc(d.num + (d.color === 'w' ? '.' : '…') + ' ' + d.played + ' · ' + LABELS[d.verdict].label + ' · ' + fmtEval(d.evalAfter))}</title></circle>`;
+      }).join('');
+      return `
+        <div class="review-panel review-evalgraph">
+          <div class="review-panel-head">
+            <h3>Courbe d'évaluation</h3>
+            <span class="text-muted" style="font-size:11px">Cliquez un point pour revoir le coup</span>
+          </div>
+          <div class="revg-wrap">
+            <svg viewBox="0 0 100 56" preserveAspectRatio="none" role="img" aria-label="Courbe d'évaluation de la partie, avantage aux blancs au-dessus de la ligne médiane">
+              <line x1="0" y1="${mid}" x2="100" y2="${mid}" stroke="rgba(255,255,255,.18)" stroke-width=".4" vector-effect="non-scaling-stroke"/>
+              <polygon points="${area}" fill="rgba(53,224,161,.10)"/>
+              <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+              ${markers}
+            </svg>
+          </div>
+        </div>`;
+    },
+
     _render(token, gameInstance) {
       if (!this.modal || !this.state) return;
       const s = this.state;
@@ -328,6 +361,8 @@
           ${accCard(s.white, '⚪ Blancs', s.whiteAccuracy, 'white')}
           ${accCard(s.black, '⚫ Noirs', s.blackAccuracy, 'black')}
         </div>
+
+        ${this._evalGraph(s)}
 
         <div class="review-main-grid">
           <div class="review-board-col">
@@ -388,6 +423,7 @@
         </div>
 
         <div class="review-footer">
+          <button class="btn btn-secondary" id="reviewSpeak">🔊 Écouter le bilan</button>
           <button class="btn btn-secondary" id="reviewAnalyze">🔬 Ouvrir dans le laboratoire</button>
           <button class="btn btn-secondary" id="reviewCopy">📋 Copier le rapport</button>
           <button class="btn btn-primary" id="reviewDone">Terminer</button>
@@ -415,6 +451,9 @@
       body.querySelectorAll('.review-keymoment').forEach(btn => {
         btn.addEventListener('click', () => go(Number(btn.dataset.ply)));
       });
+      body.querySelectorAll('.revg-marker').forEach(marker => {
+        marker.addEventListener('click', () => go(Number(marker.dataset.ply)));
+      });
       body.querySelector('#reviewDone').addEventListener('click', () => this.close());
       body.querySelector('#reviewAnalyze').addEventListener('click', () => {
         if (window.App) {
@@ -424,7 +463,24 @@
         this.close();
       });
       body.querySelector('#reviewCopy').addEventListener('click', () => this._copyReport());
+      body.querySelector('#reviewSpeak').addEventListener('click', () => this._speakReport());
       this.goto(s.moveList.length ? 1 : 0);
+      this._speakReport(true);
+    },
+
+    _speakReport(auto) {
+      if (!window.Coach || !this.state) return;
+      const s = this.state;
+      const best = s.details.slice().sort((a, b) => b.loss - a.loss).filter(d => d.loss >= 120)[0];
+      const parts = [
+        `Bilan terminé. Précision des Blancs : ${s.whiteAccuracy} pour cent. Précision des Noirs : ${s.blackAccuracy} pour cent.`
+      ];
+      if (best) {
+        parts.push(`Le moment clé est le coup ${best.num}${best.color === 'w' ? '' : ' des Noirs'} : ${best.played}, une perte de ${best.loss} centipions.`);
+      } else {
+        parts.push('Aucune grosse erreur détectée, belle partie !');
+      }
+      Coach.say(parts.join(' '), { speak: true, mood: 'info', ms: auto ? 11000 : 12000 });
     },
 
     goto(idx) {

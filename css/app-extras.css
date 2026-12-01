@@ -511,6 +511,12 @@ body.modal-open { overflow: hidden; }
 .review-acc-label { color: var(--text-secondary); font-size: 12px; }
 .review-acc-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; color: var(--text-muted); font-size: 12px; }
 
+.review-evalgraph { margin-bottom: 16px; }
+.revg-wrap { width: 100%; height: 118px; }
+.revg-wrap svg { display: block; width: 100%; height: 100%; }
+.revg-marker { cursor: pointer; transition: opacity .15s ease; }
+.revg-marker:hover { opacity: .75; }
+
 .review-main-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);

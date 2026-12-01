@@ -98,6 +98,9 @@
             <div class="lab-bestmove-label">Meilleur coup</div>
             <div id="bestMove" class="lab-bestmove-value">—</div>
           </div>
+          <div class="lab-bestmove-actions">
+            <button class="btn btn-sm" id="aSpeak" type="button" title="Écouter l’analyse du coach">🔊 Écouter l’analyse</button>
+          </div>
         </div>
 
         <div class="lab-card">
@@ -171,6 +174,17 @@
       document.getElementById('aEnd').addEventListener('click', () => this._goto(this.fenHistory.length - 1));
       document.getElementById('aFlip').addEventListener('click', () => this.board.flip());
       document.getElementById('aAuto').addEventListener('click', () => this._autoPlay());
+      const speakBtn = document.getElementById('aSpeak');
+      if (speakBtn) speakBtn.addEventListener('click', () => {
+        if (!window.Coach) return;
+        const best = this.bestMoveEl ? this.bestMoveEl.textContent : '';
+        const evalText = this._lastEvalText || (this.evalText ? this.evalText.textContent : '');
+        if ((!best || best === '—') && !evalText) {
+          Coach.say('L’analyse est encore en cours, un instant.', { speak: true, ms: 3000 });
+          return;
+        }
+        Coach.announceEval(evalText, best && best !== '—' ? best : '');
+      });
       this.rangeEl.addEventListener('input', (e) => this._goto(parseInt(e.target.value, 10)));
       document.getElementById('pgnLoad').addEventListener('click', () => this._loadPgn());
       document.getElementById('pgnClear').addEventListener('click', () => {
@@ -348,8 +362,10 @@
               ? res.bestMove
               : (res.bestMove.san || '—');
             this.bestMoveEl.textContent = label;
+            this._lastBest = label;
           } else if (res && res.timeout) {
             this.bestMoveEl.textContent = '—';
+            this._lastBest = '';
           }
           this.statusEl.textContent = `Moteur prêt (${isPro ? 'Analyse Pro active' : 'Mode Standard'})`;
           this.statusEl.className = 'engine-status';
@@ -372,6 +388,7 @@
         this.evalBar.style.setProperty('--eval-pct', whitePct + '%');
       }
       if (this.evalText) this.evalText.textContent = Engine.formatScore(info);
+      this._lastEvalText = Engine.formatScore(info);
     },
 
     _scoreToPct(score) {

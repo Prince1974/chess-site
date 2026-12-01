@@ -293,6 +293,48 @@
       }
     },
 
+    // ---------- Progression Ouvertures (révision espacée) ----------
+    getOpeningProgress() {
+      return this.get('openingProgress', {});
+    },
+    getOpeningKey(eco, name) {
+      return String(eco || '') + '|' + String(name || '');
+    },
+    getOpeningMastery(eco, name) {
+      const entry = this.getOpeningProgress()[this.getOpeningKey(eco, name)];
+      return entry ? entry.mastery || 0 : 0;
+    },
+    recordOpeningPractice(eco, name, success) {
+      const KEY_INTERVALS = [1, 3, 7, 21];
+      const all = this.getOpeningProgress();
+      const key = this.getOpeningKey(eco, name);
+      const now = Date.now();
+      const cur = all[key] || { attempts: 0, wins: 0, mastery: 0, next: 0, last: 0 };
+      cur.attempts += 1;
+      cur.last = now;
+      if (success) {
+        cur.wins += 1;
+        cur.mastery = Math.min(3, (cur.mastery || 0) + 1);
+        const days = KEY_INTERVALS[Math.min(cur.mastery, KEY_INTERVALS.length - 1)];
+        cur.next = now + days * 86400000;
+      } else {
+        cur.mastery = Math.max(0, (cur.mastery || 0) - 1);
+        cur.next = now;
+      }
+      all[key] = cur;
+      this.set('openingProgress', all);
+      return cur;
+    },
+    isOpeningDue(eco, name) {
+      const entry = this.getOpeningProgress()[this.getOpeningKey(eco, name)];
+      if (!entry) return false;
+      return (entry.mastery || 0) < 3 && (entry.next || 0) <= Date.now();
+    },
+    countOpeningsDue(list) {
+      if (!Array.isArray(list)) return 0;
+      return list.filter(o => this.isOpeningDue(o.eco, o.name)).length;
+    },
+
     // ---------- Progression Leçons Interactives ----------
     getLessons() {
       return this.get('lessons', {});

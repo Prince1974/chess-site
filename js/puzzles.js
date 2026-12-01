@@ -257,9 +257,13 @@
 
       if (this.titleEl) this.titleEl.textContent = p.theme;
       if (this.ratingBadgeEl) this.ratingBadgeEl.textContent = `Elo ${p.rating}`;
+      const turnText = this.chess.turn() === 'w' ? '♔ Les Blancs jouent et gagnent' : '♚ Les Noirs jouent et gagnent';
       if (this.instructionEl) {
-        const turnText = this.chess.turn() === 'w' ? '♔ Les Blancs jouent et gagnent' : '♚ Les Noirs jouent et gagnent';
         this.instructionEl.innerHTML = `<b>${turnText}</b><br>${p.desc || ''}`;
+      }
+      if (window.Coach && !this.rush.active) {
+        const side = this.chess.turn() === 'w' ? 'Les Blancs jouent' : 'Les Noirs jouent';
+        Coach.say(`${side}. Thème : ${p.theme || 'tactique'}. Trouve le meilleur coup !`, { speak: true, ms: 6500 });
       }
 
       const boardContainer = document.getElementById('puzzleBoard');

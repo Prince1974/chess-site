@@ -37,6 +37,7 @@
           <button class="btn btn-sm ${this.currentFilter === 'e4' ? 'btn-cta' : ''}" data-filter="e4">⚔️ 1.e4 (Pion Roi)</button>
           <button class="btn btn-sm ${this.currentFilter === 'd4' ? 'btn-cta' : ''}" data-filter="d4">🛡️ 1.d4 (Pion Dame)</button>
           <button class="btn btn-sm ${this.currentFilter === 'flank' ? 'btn-cta' : ''}" data-filter="flank">🏹 Flancs (1.c4 / 1.f4)</button>
+          <button class="btn btn-sm ${this.currentFilter === 'review' ? 'btn-cta' : ''}" data-filter="review" title="Ouvertures dont la révision est due (répétition espacée)">🔁 À réviser (${Storage.countOpeningsDue(this.openings)})</button>
         </div>
 
         <div class="puzzle-layout" style="align-items:flex-start">
@@ -112,6 +113,7 @@
         if (this.currentFilter === 'e4' && o.moves[0] !== 'e4') return false;
         if (this.currentFilter === 'd4' && o.moves[0] !== 'd4') return false;
         if (this.currentFilter === 'flank' && (o.moves[0] === 'e4' || o.moves[0] === 'd4')) return false;
+        if (this.currentFilter === 'review' && !Storage.isOpeningDue(o.eco, o.name)) return false;
 
         // Recherche texte
         if (!query) return true;
@@ -132,12 +134,16 @@
 
       filtered.forEach(o => {
         const wr = o.winRate || { w: 40, d: 35, b: 25 };
+        const mastery = Storage.getOpeningMastery(o.eco, o.name);
         const item = document.createElement('div');
         item.className = 'opening-item' + (this.active && this.active.eco === o.eco && this.active.name === o.name ? ' active' : '');
         item.innerHTML = `
           <div class="flex justify-between items-center mb-5">
             <div><b>${o.eco}</b> · <span>${o.name}</span></div>
-            <span class="badge badge-blue" style="font-size:11px">${o.side}</span>
+            <span style="display:flex;gap:5px;align-items:center">
+              ${mastery ? `<span class="badge badge-gold" style="font-size:11px" title="Maîtrise ${mastery}/3">${'★'.repeat(mastery)}</span>` : ''}
+              <span class="badge badge-blue" style="font-size:11px">${o.side}</span>
+            </span>
           </div>
           <div class="op-moves mb-5">${o.moves.join(' ')}</div>
           <!-- Barre de statistiques Chess.com -->
@@ -167,6 +173,8 @@
       d.innerHTML = '';
 
       const wr = o.winRate || { w: 40, d: 35, b: 25 };
+      const mastery = Storage.getOpeningMastery(o.eco, o.name);
+      const due = Storage.isOpeningDue(o.eco, o.name);
 
       const card = document.createElement('div');
       card.className = 'card';
@@ -178,9 +186,14 @@
               <span class="badge badge-blue">${o.side}</span>
               <span class="badge badge-gold">Difficulté ${o.difficulty}/3</span>
               <span class="badge badge-green">${o.moves.length} coups</span>
+              <span class="badge ${mastery ? 'badge-gold' : 'badge-dark'}" title="Maîtrise en révision espacée">Maîtrise ${'★'.repeat(mastery)}${'☆'.repeat(3 - mastery)}</span>
+              ${due ? '<span class="badge badge-blue">🔁 Révision due</span>' : ''}
             </div>
           </div>
-          <button class="btn btn-cta" id="btnStartPractice">♟ S'entraîner à cette ouverture</button>
+          <div class="flex gap-8 flex-wrap">
+            <button class="btn btn-cta" id="btnStartPractice">♟ S'entraîner à cette ouverture</button>
+            <button class="btn" id="btnStartMemory" title="Rejouer la ligne sans voir les coups, pour mémoriser">🧠 Réviser de mémoire</button>
+          </div>
         </div>
 
         <!-- Taux de victoire Explorer -->
@@ -246,30 +259,39 @@
       card.querySelector('#opAll').addEventListener('click', () => setStep(o.moves.length));
       setStep(o.moves.length);
 
-      card.querySelector('#btnStartPractice').addEventListener('click', () => this._startPractice(o));
+      card.querySelector('#btnStartPractice').addEventListener('click', () => this._startPractice(o, { memory: false }));
+      card.querySelector('#btnStartMemory').addEventListener('click', () => this._startPractice(o, { memory: true }));
     },
 
     // ==================== ENTRAÎNEUR INTERACTIF ====================
-    _startPractice(opening) {
+    _startPractice(opening, opts) {
+      opts = opts || {};
       const c = this.container;
       c.innerHTML = '';
-      
+
+      const userColor = opening.side === 'Noirs' ? 'b' : 'w';
+      const sideLabel = userColor === 'b' ? 'noirs' : 'blancs';
+      const expectedColorAt = (i) => (i % 2 === 0 ? 'w' : 'b');
       let currentStep = 0;
+      let memoryMode = !!opts.memory;
+      let finished = false;
+      let opponentTimer = null;
       const chess = new Chess();
-      
+
       const header = document.createElement('div');
       header.className = 'lesson-active-header mb-15 flex justify-between items-center';
       header.innerHTML = `
         <button class="btn btn-sm" id="btnStopPractice">← Quitter l'entraînement</button>
         <div class="flex items-center gap-10">
           <span class="badge badge-gold">Ouverture : ${opening.name}</span>
+          <span class="badge badge-blue" id="practiceModeBadge">${memoryMode ? '🧠 Mémoire' : '👁 Guidé'}</span>
         </div>
       `;
       c.appendChild(header);
 
       const layout = document.createElement('div');
       layout.className = 'puzzle-layout';
-      
+
       const boardCol = document.createElement('div');
       boardCol.className = 'board-col';
       const bWrap = document.createElement('div');
@@ -288,16 +310,16 @@
               <div style="font-size:11px" class="text-muted">Expert en Ouvertures</div>
             </div>
           </div>
-          <div class="coach-bubble p-10 mb-10" id="practiceSpeech">
-            C'est parti ! Jouez le premier coup de l'ouverture : <b>${opening.name}</b>.
-          </div>
+          <div class="coach-bubble p-10 mb-10" id="practiceSpeech"></div>
           <div class="coach-feedback p-10" id="practiceFeedback" style="display:none;font-size:13px;border-radius:6px"></div>
         </div>
         <div class="card mb-15">
           <h3 class="mb-10" style="font-size:15px">Progression</h3>
           <div class="op-moves-progress" id="opMovesProgress"></div>
+          <div class="text-muted mt-5" style="font-size:11px">Vous jouez les ${sideLabel} · l'adversaire répond automatiquement.</div>
         </div>
-        <div class="game-controls flex gap-8">
+        <div class="game-controls flex gap-8 flex-wrap">
+          <button class="btn btn-sm" id="btnPracticeMode">${memoryMode ? '👁 Mode guidé' : '🧠 Mode mémoire'}</button>
           <button class="btn btn-sm" id="btnPracticeHint">💡 Indice</button>
           <button class="btn btn-sm" id="btnPracticeReset">↺ Recommencer</button>
         </div>
@@ -309,47 +331,106 @@
       const feedbackEl = panel.querySelector('#practiceFeedback');
       const speechEl = panel.querySelector('#practiceSpeech');
       const progressEl = panel.querySelector('#opMovesProgress');
+      const modeBtn = panel.querySelector('#btnPracticeMode');
+      const hintBtn = panel.querySelector('#btnPracticeHint');
 
       const updateProgress = () => {
-        progressEl.innerHTML = opening.moves.map((m, i) => 
-          `<span class="badge ${i < currentStep ? 'badge-green' : 'badge-dark'}">${m}</span>`
-        ).join(' ');
+        progressEl.innerHTML = opening.moves.map((m, i) => {
+          if (i < currentStep) return `<span class="badge badge-green">${m}</span>`;
+          if (!memoryMode) return `<span class="badge badge-dark">${m}</span>`;
+          return `<span class="badge badge-dark">${i === currentStep ? '▶' : '•'}</span>`;
+        }).join(' ');
       };
-      updateProgress();
+
+      const updateSpeech = () => {
+        if (finished || currentStep >= opening.moves.length) return;
+        const color = expectedColorAt(currentStep);
+        if (color === userColor) {
+          speechEl.innerHTML = memoryMode
+            ? `À vous de jouer de mémoire. Coup ${currentStep + 1}/${opening.moves.length}.`
+            : `À vous : jouez <b>${opening.moves[currentStep]}</b>.`;
+        } else {
+          speechEl.innerHTML = `L'adversaire répond…`;
+        }
+      };
 
       const showHint = () => {
+        if (finished || currentStep >= opening.moves.length) return;
         const expected = opening.moves[currentStep];
         feedbackEl.style.display = 'block';
         feedbackEl.className = 'coach-feedback info';
-        feedbackEl.innerHTML = `💡 <b>Indice :</b> Le coup attendu est <b>${expected}</b>.`;
+        feedbackEl.innerHTML = `💡 <b>Indice :</b> le coup attendu est <b>${expected}</b>.`;
+        if (window.Coach) Coach.say(`Indice : le coup attendu est ${expected}.`, { speak: true, ms: 5000 });
       };
 
-      const board = new ChessBoard({
+      const finish = () => {
+        finished = true;
+        if (opponentTimer) { clearTimeout(opponentTimer); opponentTimer = null; }
+        const entry = Storage.recordOpeningPractice(opening.eco, opening.name, true);
+        this._renderOpeningVictory(opening, entry);
+      };
+
+      let board = null;
+
+      const playOpponent = () => {
+        if (finished || currentStep >= opening.moves.length) return;
+        if (expectedColorAt(currentStep) === userColor) return;
+        hintBtn.disabled = true;
+        if (opponentTimer) clearTimeout(opponentTimer);
+        opponentTimer = setTimeout(() => {
+          opponentTimer = null;
+          if (finished || currentStep >= opening.moves.length) return;
+          const expected = opening.moves[currentStep];
+          let mv = null;
+          try { mv = chess.move(expected); } catch (e) { return; }
+          currentStep++;
+          updateProgress();
+          if (board && mv) board.highlightLastMove(mv.from, mv.to);
+          if (window.Sound) Sound.playMove();
+          hintBtn.disabled = false;
+          if (currentStep >= opening.moves.length) { finish(); return; }
+          updateSpeech();
+          playOpponent();
+        }, 450);
+      };
+
+      board = new ChessBoard({
         container: bWrap,
         chess: chess,
         interactive: true,
-        orientation: opening.side === 'Blancs' ? 'w' : 'b',
+        orientation: userColor,
         onMove: (move) => {
+          if (finished) return;
+          if (expectedColorAt(currentStep) !== userColor) {
+            // Coup joué pendant la réponse automatique de l'adversaire : on l'annule.
+            chess.undo();
+            board.lastMove = null;
+            board.render();
+            return;
+          }
           const expected = opening.moves[currentStep];
           if (move.san === expected) {
             currentStep++;
             updateProgress();
+            feedbackEl.style.display = 'none';
             if (window.Sound) {
               if (move.captured) Sound.playCapture();
               else Sound.playMove();
               Sound.playSuccess();
             }
-            
-            if (currentStep < opening.moves.length) {
-              speechEl.innerHTML = `Excellent ! Prochain coup : <b>${opening.moves[currentStep]}</b>.`;
-              feedbackEl.style.display = 'none';
-              
-              // Si c'est au tour de l'adversaire (et qu'on pratique une ouverture spécifique),
-              // on pourrait faire jouer l'adversaire automatiquement si on avait les coups.
-              // Ici, opening.moves contient TOUS les coups (blancs et noirs).
-              // Donc on attend juste le prochain coup de la liste.
+            if (currentStep >= opening.moves.length) {
+              finish();
+              return;
+            }
+            if (expectedColorAt(currentStep) === userColor) {
+              updateSpeech();
+              if (window.Coach) {
+                if (memoryMode) Coach.say('Bien joué. À vous de retrouver le coup suivant.', { speak: true, mood: 'success', ms: 4000 });
+                else Coach.say('Excellent ! Prochain coup : ' + opening.moves[currentStep] + '.', { speak: true, mood: 'success', ms: 5000 });
+              }
             } else {
-              this._renderOpeningVictory(opening);
+              updateSpeech();
+              playOpponent();
             }
           } else {
             if (window.Sound) Sound.playWrong();
@@ -357,27 +438,61 @@
             feedbackEl.style.display = 'block';
             feedbackEl.className = 'coach-feedback error';
             feedbackEl.innerHTML = `❌ Ce n'est pas le coup attendu. Le coup correct était <b>${expected}</b>.`;
-            
-            // Undo move
+            if (window.Coach) Coach.say(`Pas tout à fait. Le coup correct était ${expected}.`, { speak: true, mood: 'warn', ms: 5000 });
             setTimeout(() => {
+              if (finished) return;
               chess.undo();
+              board.lastMove = null;
+              board.clearSelection();
               board.render();
             }, 500);
           }
         }
       });
 
-      header.querySelector('#btnStopPractice').addEventListener('click', () => this._build());
-      panel.querySelector('#btnPracticeHint').addEventListener('click', showHint);
-      panel.querySelector('#btnPracticeReset').addEventListener('click', () => this._startPractice(opening));
+      modeBtn.addEventListener('click', () => {
+        memoryMode = !memoryMode;
+        modeBtn.textContent = memoryMode ? '👁 Mode guidé' : '🧠 Mode mémoire';
+        const badge = header.querySelector('#practiceModeBadge');
+        if (badge) badge.textContent = memoryMode ? '🧠 Mémoire' : '👁 Guidé';
+        updateProgress();
+        updateSpeech();
+        if (window.Coach) Coach.say(memoryMode ? 'Mode mémoire activé : les coups à venir sont masqués.' : 'Mode guidé activé : les coups sont affichés.', { speak: true, ms: 4000 });
+      });
+
+      header.querySelector('#btnStopPractice').addEventListener('click', () => {
+        if (opponentTimer) clearTimeout(opponentTimer);
+        this._build();
+      });
+      hintBtn.addEventListener('click', showHint);
+      panel.querySelector('#btnPracticeReset').addEventListener('click', () => {
+        if (opponentTimer) clearTimeout(opponentTimer);
+        this._startPractice(opening, { memory: memoryMode });
+      });
+
+      updateProgress();
+      updateSpeech();
+      if (expectedColorAt(0) !== userColor) {
+        playOpponent();
+      } else {
+        if (window.Coach) {
+          Coach.say(`Ouverture ${opening.name}. À vous de jouer${memoryMode ? ' de mémoire' : ''} : le premier coup attendu est ${opening.moves[0]}.`, { speak: true, ms: 7000 });
+        }
+      }
     },
 
-    _renderOpeningVictory(opening) {
+    _renderOpeningVictory(opening, entry) {
       const c = this.container;
       c.innerHTML = '';
-      
+
       if (window.Sound) Sound.playWin();
-      Storage.addXp(25);
+      const mastery = entry ? entry.mastery || 0 : 1;
+      const firstWin = !entry || entry.wins <= 1;
+      const xp = firstWin ? 25 : 10;
+      Storage.addXp(xp);
+
+      const stars = '★'.repeat(mastery) + '☆'.repeat(3 - mastery);
+      const days = entry && entry.next ? Math.max(1, Math.round((entry.next - Date.now()) / 86400000)) : 1;
 
       const card = document.createElement('div');
       card.className = 'card center';
@@ -387,16 +502,24 @@
         <div class="victory-stars mb-15" style="font-size:36px">⭐ ⭐ ⭐</div>
         <h2 class="mb-10 text-accent">🎉 Ouverture Maîtrisée !</h2>
         <h3 class="mb-15">${opening.name}</h3>
-        <p class="text-secondary mb-20">Vous avez joué parfaitement la ligne principale de l'ouverture <b>${opening.eco}</b>.</p>
+        <p class="text-secondary mb-15">Vous avez joué parfaitement la ligne principale de l'ouverture <b>${opening.eco}</b>.</p>
 
-        <div class="badge badge-gold mb-25" style="font-size:16px;padding:8px 16px">+25 XP Gagnés</div>
+        <div class="flex gap-10 justify-center flex-wrap mb-15">
+          <span class="badge badge-gold" style="font-size:14px;padding:7px 12px">Maîtrise ${stars}</span>
+          <span class="badge badge-blue" style="font-size:14px;padding:7px 12px">🔁 Révision dans ${days} jour${days > 1 ? 's' : ''}</span>
+        </div>
+        <p class="text-muted mb-20" style="font-size:12px">Révision espacée : chaque réussite espace la prochaine révision pour ancrer la ligne dans votre mémoire.</p>
 
-        <div class="flex gap-10 justify-center">
+        <div class="badge badge-gold mb-25" style="font-size:16px;padding:8px 16px">+${xp} XP Gagnés</div>
+
+        <div class="flex gap-10 justify-center flex-wrap">
           <button class="btn btn-cta" id="btnBackToExplo">Retour à l'explorateur</button>
+          <button class="btn" id="btnReplayMemory">🧠 Rejouer de mémoire</button>
         </div>
       `;
       c.appendChild(card);
       card.querySelector('#btnBackToExplo').addEventListener('click', () => this._build());
+      card.querySelector('#btnReplayMemory').addEventListener('click', () => this._startPractice(opening, { memory: true }));
     }
   };
 

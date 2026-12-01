@@ -395,9 +395,15 @@
         if (san.includes('+')) { Coach.say('Échec ! Tu forces le roi à réagir.', { speak: true, mood: 'info', ms: 4000 }); return; }
         if (move.promotion) { Coach.say('Promotion ! Une nouvelle dame peut faire basculer la partie.', { speak: true, mood: 'success', ms: 5000 }); return; }
         if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) { Coach.say('Bon roque : ton roi est en sécurité.', { speak: true, ms: 4000 }); return; }
-        if (move.captured && Math.random() < 0.4) Coach.say('Bonne capture, tu gagnes du matériel.', { speak: true, ms: 3500 });
-      } else if (san.includes('+')) {
-        Coach.say('Attention, ton roi est en échec. Pare la menace avant tout.', { speak: true, mood: 'warn', ms: 5000 });
+        if (move.captured && Math.random() < 0.4) { Coach.say('Bonne capture, tu gagnes du matériel.', { speak: true, ms: 3500 }); return; }
+        if (Coach.announceMove) Coach.announceMove(san, { opponent: false });
+      } else {
+        if (san.includes('+')) {
+          Coach.say('Attention, ton roi est en échec. ' + (Coach.describeMove ? Coach.describeMove(san) + '.' : 'Pare la menace avant tout.'), { speak: true, mood: 'warn', ms: 5000 });
+          return;
+        }
+        if (Coach.announceMove) Coach.announceMove(san, { opponent: true });
+        else if (san.includes('#')) Coach.say('Échec et mat. La partie est terminée.', { speak: true, mood: 'warn', ms: 5000 });
       }
     },
 

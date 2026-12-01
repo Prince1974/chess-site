@@ -245,6 +245,8 @@
           }
           return;
         }
+        // Un composant (échiquier, éditeur…) a déjà traité la touche.
+        if (e.defaultPrevented) return;
         // Ne pas naviguer derrière une fenêtre modale ouverte.
         if (document.querySelector('.modal-overlay')) return;
         if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
@@ -283,7 +285,12 @@
         ['M', 'Mon profil'],
         ['T', 'Changer de thème'],
         ['?', 'Afficher cette aide'],
-        ['Échap', 'Fermer une fenêtre']
+        ['Échap', 'Fermer une fenêtre'],
+        ['← ↑ → ↓', 'Échiquier : se déplacer'],
+        ['a–h / 1–8', 'Échiquier : aller à une colonne / rangée'],
+        ['Entrée / Espace', 'Échiquier : sélectionner ou jouer'],
+        ['P', 'Échiquier : écouter la position'],
+        ['Échap', 'Échiquier : annuler la sélection']
       ];
       const modal = document.createElement('div');
       modal.className = 'modal-overlay';
@@ -1948,6 +1955,14 @@
       else sec.innerHTML = '<div class="card center text-muted">Module Communauté non chargé.</div>';
     },
 
+    _coachPref(key, fallback) {
+      if (window.Coach && Coach.prefs && Coach.prefs[key] !== undefined) return Coach.prefs[key];
+      try {
+        const stored = Storage.get('coachPrefs', {}) || {};
+        return stored[key] !== undefined ? stored[key] : fallback;
+      } catch (e) { return fallback; }
+    },
+
     renderProfile(sec) {
       sec.innerHTML = '';
       const p = Storage.getProfile();
@@ -2390,6 +2405,23 @@
           </label>
         </div>
 
+        <div class="divider my-15"></div>
+
+        <h4 class="mb-10 flex items-center gap-8" style="font-size:14px"><span>🦉</span><span>Voix du coach</span></h4>
+        <div class="grid grid-3 gap-10">
+          <label class="checkbox-container">
+            <input type="checkbox" id="prefCoachVoice" ${this._coachPref('voice', true) ? 'checked' : ''}>
+            <span class="checkmark"></span>
+            Voix activée
+          </label>
+          <label class="checkbox-container">
+            <input type="checkbox" id="prefCoachMoves" ${this._coachPref('announceMoves', true) ? 'checked' : ''}>
+            <span class="checkmark"></span>
+            Annoncer les coups
+          </label>
+          <button class="btn btn-sm" id="prefCoachTest" type="button">🔊 Tester la voix</button>
+        </div>
+
         <div class="mt-15 text-secondary" style="font-size:12px">Les modifications sont appliquées instantanément.</div>
       `;
       sec.appendChild(settingsCard);
@@ -2408,11 +2440,23 @@
         };
         Storage.updatePref(newPrefs);
         if (this._syncTheme) this._syncTheme();
+        if (window.Coach && Coach.setPrefs) {
+          Coach.setPrefs({
+            voice: settingsCard.querySelector('#prefCoachVoice').checked,
+            announceMoves: settingsCard.querySelector('#prefCoachMoves').checked
+          });
+        }
         ChessUI.toast('Préférences mises à jour', 'success', 1000);
       };
 
       settingsCard.querySelectorAll('select, input[type="checkbox"]').forEach(el => {
         el.addEventListener('change', update);
+      });
+
+      const testVoiceBtn = settingsCard.querySelector('#prefCoachTest');
+      if (testVoiceBtn) testVoiceBtn.addEventListener('click', () => {
+        if (window.Coach && Coach.testVoice) Coach.testVoice();
+        else ChessUI.toast('Coach vocal indisponible sur ce navigateur', 'warn');
       });
 
       // Historique

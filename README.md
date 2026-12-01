@@ -11,13 +11,14 @@ interactifs et analysez vos parties.
 - 👥 **Local** : mode 2 joueurs sur le même écran
 - 🧩 **Puzzles** : entraîneur tactique avec session de 10 puzzles adaptés à votre Elo
 - 📚 **Leçons** : cours progressifs du débutant à l'avancé, exemples interactifs
-- ♟ **Ouvertures** : explorateur de 20 grandes ouvertures avec idées stratégiques
-- 📊 **Analyse** : barre d'évaluation et meilleur coup par Stockfish, import PGN
+- ♟ **Ouvertures** : explorateur de 39 grandes ouvertures avec idées stratégiques, entraîneur interactif, mode mémoire et révision espacée (maîtrise ★★★, files de révision 🔁)
+- 📊 **Analyse** : barre d'évaluation et meilleur coup par Stockfish, import PGN, courbe d'évaluation interactive et bilan de partie détaillé
+- ♿ **Échiquier accessible** : navigation clavier (flèches, sauts de coordonnées a-h/1-8, `Entrée`, `Échap`, `P` pour relire la position), libellés ARIA, annonces lecteur d'écran et surbrillance de focus
 - 📱 **PWA installable** : service worker, hors-ligne et icônes dédiées
 - 🌓 **Thèmes** : sombre, clair ou automatique, avec couleurs d'accent au choix
 - ⌨️ **Raccourcis clavier** : navigation rapide, touche `?` pour l'aide
 - 🎉 **Micro-interactions** : confettis de victoire, animations et toasts accessibles
-- 🦉 **Coach vocal** : entraîneur personnel qui parle (Web Speech API) et conseille pendant les leçons, puzzles et parties
+- 🦉 **Coach vocal** : entraîneur personnel qui parle (Web Speech API) et conseille pendant les leçons, puzzles et parties. Voix française robuste (déverrouillage au premier clic, découpage anti-coupure Chrome, choix de la voix et du débit) + annonces des coups, de l'analyse et du bilan de partie.
 
 ## 🚀 Démarrage rapide
 

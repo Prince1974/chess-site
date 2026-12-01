@@ -134,6 +134,44 @@ try {
   errors.push('Home render error: ' + e.message);
 }
 
+// Fonctionnalités approfondies : révision espacée, graphe d'évaluation, accessibilité
+try {
+  const dueApi = ['getOpeningProgress', 'recordOpeningPractice', 'isOpeningDue', 'countOpeningsDue', 'getOpeningMastery'];
+  const missingDue = dueApi.filter(fn => typeof window.Storage[fn] !== 'function');
+  if (missingDue.length) errors.push('Storage ouvertures manquant: ' + missingDue.join(','));
+  if (window.Storage.countOpeningsDue(window.OPENINGS) !== 0) errors.push('Aucune ouverture ne devrait être due au départ');
+  const sample = window.OPENINGS[0];
+  window.Storage.recordOpeningPractice(sample.eco, sample.name, true);
+  if (window.Storage.getOpeningMastery(sample.eco, sample.name) !== 1) errors.push('Maîtrise ouverture non enregistrée');
+  if (window.Storage.isOpeningDue(sample.eco, sample.name)) errors.push('Une ouverture fraîche ne doit pas être due');
+} catch (e) {
+  errors.push('Révision ouvertures error: ' + e.message);
+}
+
+try {
+  const graph = window.Review._evalGraph({
+    evals: [0, 20, -30, 40],
+    details: [
+      { ply: 1, num: 1, color: 'w', played: 'e4', evalAfter: 20, verdict: 'best' },
+      { ply: 2, num: 1, color: 'b', played: 'e5', evalAfter: -30, verdict: 'blunder' },
+      { ply: 3, num: 2, color: 'w', played: 'Nf3', evalAfter: 40, verdict: 'good' }
+    ]
+  });
+  if (!graph.includes('<svg') || !graph.includes('revg-marker')) errors.push('Graphe évaluation non rendu');
+} catch (e) {
+  errors.push('Graphe évaluation error: ' + e.message);
+}
+
+try {
+  const a11y = new window.ChessBoard({ container: document.createElement('div'), chess: new window.Chess() });
+  if (a11y.boardEl.getAttribute('role') !== 'grid') errors.push('Plateau sans role grid');
+  if (a11y.boardEl.querySelectorAll('.board-row[role="row"]').length !== 8) errors.push('Plateau sans lignes ARIA');
+  if (a11y.boardEl.querySelectorAll('[role="gridcell"]').length !== 64) errors.push('Plateau sans 64 gridcells');
+  if (typeof a11y._onKeyDown !== 'function') errors.push('Navigation clavier absente');
+} catch (e) {
+  errors.push('Accessibilité plateau error: ' + e.message);
+}
+
 if (errors.length) {
   console.log('❌ TEST FAILED');
   errors.forEach(e => console.log('  - ' + e));
