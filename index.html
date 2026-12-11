@@ -128,6 +128,7 @@
       <button class="nav-btn" data-route="learn">Apprendre</button>
       <button class="nav-btn" data-route="openings">Ouvertures</button>
       <button class="nav-btn" data-route="analyze">Analyser</button>
+      <button class="nav-btn" data-route="tournaments">Tournois</button>
       <button class="nav-btn" data-route="community">Communauté</button>
       <button class="nav-btn" data-route="profile">Profil</button>
       <!-- Espace Admin masqué (accès secret) -->
@@ -165,6 +166,7 @@
         <button onclick="app.navigate('puzzles')">Puzzles tactiques</button>
         <button onclick="app.navigate('learn')">Académie</button>
         <button onclick="app.navigate('openings')">Ouvertures</button>
+        <button onclick="app.navigate('tournaments')">Tournois</button>
       </div>
     </div>
     <div class="footer-col">
@@ -182,9 +184,10 @@
         <button onclick="app.navigate('home')">Accueil</button>
         <button onclick="app.navigate('profile')">Mes statistiques</button>
         <button onclick="app.navigate('play')">Multijoueur</button>
+        <button onclick="app.showProModal()">Tarifs & abonnement Pro</button>
         <button onclick="app.showShortcuts()">Raccourcis clavier</button>
         <button onclick="app.installApp()">📲 Installer l'application</button>
-        <span style="color:var(--text-muted);font-size:13px">100% gratuit</span>
+        <span style="color:var(--text-muted);font-size:13px">Gratuit · Pro optionnel</span>
       </div>
     </div>
   </div>
@@ -241,6 +244,8 @@
 <script src="js/auth.js?v=20261201b"></script>
 <script src="js/admin.js?v=20261201b"></script>
 <script src="js/social.js?v=20261201b"></script>
+<script src="js/tournaments.js?v=20261201b"></script>
+<script src="js/payments.js?v=20261201b"></script>
 <script src="js/app.js?v=20261201b"></script>
 </body>
 </html>

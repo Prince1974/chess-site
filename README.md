@@ -18,6 +18,8 @@ interactifs et analysez vos parties.
 - 🌓 **Thèmes** : sombre, clair ou automatique, avec couleurs d'accent au choix
 - ⌨️ **Raccourcis clavier** : navigation rapide, touche `?` pour l'aide
 - 🎉 **Micro-interactions** : confettis de victoire, animations et toasts accessibles
+- 🏆 **Tournois** : créez ou rejoignez des tournois gratuits ou Pro, en élimination directe ou arena, avec appariements et suivi des résultats
+- 💳 **Abonnement Pro** : paiement PayPal / carte bancaire (via PayPal) ou virement UBA, avec vérification par l'administrateur
 - 🦉 **Coach vocal** : entraîneur personnel qui parle (Web Speech API) et conseille pendant les leçons, puzzles et parties. Voix française robuste (déverrouillage au premier clic, découpage anti-coupure Chrome, choix de la voix et du débit) + annonces des coups, de l'analyse et du bilan de partie.
 
 ## 🚀 Démarrage rapide
@@ -37,6 +39,14 @@ python3 -m http.server 8080
 
 > ⚠️ L'ouverture de `index.html` directement en `file://` peut bloquer le Worker
 > Stockfish (CORS). Utilisez de préférence un serveur HTTP.
+
+### 💳 Configuration des paiements
+
+Les coordonnées de paiement se trouvent dans `js/payments.js` (objet `CONFIG`) :
+
+- **PayPal** : `paypalEmail` et `paypalMe` sont déjà réglés sur `princewando7@gmail.com`.
+- **Virement UBA** : renseignez `bank.holder` et `bank.account`, puis passez `bank.enabled` à `true`.
+- Les demandes de paiement sont validées dans le tableau de bord administrateur (section « Paiements & Abonnements Pro »).
 
 ## 🧪 Tests
 

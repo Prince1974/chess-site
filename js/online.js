@@ -211,6 +211,71 @@
       }
     },
 
+    // Rejoindre ou créer automatiquement la salle d'un appariement de tournoi.
+    async enterTournamentRoom(code, opts) {
+      this._resetGameSocket();
+      this.role = 'tournament';
+      const cleanCode = String(code || '').trim().toUpperCase();
+      if (!cleanCode) throw new Error('Code de salle manquant.');
+
+      await this.loadSocketIo();
+      const baseUrl = this.getBackendUrl();
+      const token = localStorage.getItem('masterchess_jwt') || '';
+      const socket = window.io(baseUrl || window.location.origin, {
+        withCredentials: true,
+        auth: { token },
+        timeout: 8000,
+        reconnectionAttempts: 2
+      });
+      this.socket = socket;
+      this.mode = 'socket';
+
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          fn(value);
+        };
+        const timer = setTimeout(() => {
+          finish(reject, new Error('Délai de connexion à la salle dépassé.'));
+        }, 9000);
+
+        socket.on('connect_error', (err) => {
+          finish(reject, new Error('Connexion serveur impossible : ' + (err && err.message ? err.message : 'réseau')));
+        });
+
+        socket.on('room_created', ({ code: roomCode, color }) => {
+          this.myId = roomCode;
+          this.myColor = color || 'w';
+          this.connected = false;
+          this._setupSocketEvents(socket);
+          finish(resolve, roomCode);
+        });
+
+        socket.on('room_joined', ({ code: roomCode, color, opponent }) => {
+          this.myId = roomCode;
+          this.myColor = color || 'b';
+          this.opponentName = opponent || 'Adversaire';
+          this.connected = true;
+          this._setupSocketEvents(socket);
+          if (this.onOpen) this.onOpen({ opponent: this.opponentName, rating: '?', color: this.myColor });
+          finish(resolve, roomCode);
+        });
+
+        socket.on('room_error', ({ message }) => {
+          finish(reject, new Error(message || 'Impossible de rejoindre la salle.'));
+        });
+
+        socket.emit('tournament_enter_room', {
+          code: cleanCode,
+          time: opts && opts.time,
+          inc: opts && opts.inc
+        });
+      });
+    },
+
     async joinGamePeerJS(code, opts) {
       await this.loadPeerJS();
       const PeerCtor = window.Peer;

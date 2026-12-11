@@ -44,6 +44,8 @@ const scripts = [
   'js/auth.js',
   'js/admin.js',
   'js/social.js',
+  'js/tournaments.js',
+  'js/payments.js',
   'js/app.js'
 ];
 
@@ -81,7 +83,7 @@ for (const s of scripts) {
 }
 
 // Vérifier que les globaux sont exposés
-const globals = ['Chess', 'Sound', 'Storage', 'Coach', 'Engine', 'ChessBoard', 'Game', 'Online', 'Puzzles', 'Learn', 'Analyze', 'Openings', 'Review', 'Auth', 'Admin', 'Social', 'Countries', 'app', 'ChessUI', 'PUZZLES', 'OPENINGS', 'LESSONS'];
+const globals = ['Chess', 'Sound', 'Storage', 'Coach', 'Engine', 'ChessBoard', 'Game', 'Online', 'Puzzles', 'Learn', 'Analyze', 'Openings', 'Review', 'Auth', 'Admin', 'Social', 'Tournaments', 'Payments', 'Countries', 'app', 'ChessUI', 'PUZZLES', 'OPENINGS', 'LESSONS'];
 const missing = globals.filter(g => !window[g]);
 if (missing.length) errors.push('Missing globals: ' + missing.join(', '));
 
@@ -110,10 +112,10 @@ try {
 
 // Vérifier qu'il y a des sections
 const sections = document.querySelectorAll('section[data-view]');
-if (sections.length !== 9) errors.push('Expected 9 sections, got ' + sections.length);
+if (sections.length !== 10) errors.push('Expected 10 sections, got ' + sections.length);
 
 // Tester chaque vue via les renderers
-const routes = ['home', 'play', 'puzzles', 'learn', 'openings', 'analyze', 'community', 'profile', 'secret-dashboard'];
+const routes = ['home', 'play', 'puzzles', 'learn', 'openings', 'analyze', 'tournaments', 'community', 'profile', 'secret-dashboard'];
 for (const route of routes) {
   try {
     window.App.navigate(route);

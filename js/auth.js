@@ -63,6 +63,7 @@
         avatar: (user.username || 'J').charAt(0).toUpperCase(),
         region: user.region || '',
         rating: user.rating || 1200,
+        isPro: !!user.is_pro,
         serverUser: user
       });
       if (window.App && App._updateUserChip) App._updateUserChip();
@@ -437,6 +438,10 @@
         }
       }
       if (window.Social && Social._loadFriends) Social._loadFriends().catch(() => {});
+      const after = this.prefill && this.prefill.after;
+      if (typeof after === 'function') {
+        try { after(data.user); } catch (e) { /* action post-connexion non bloquante */ }
+      }
     },
 
     async googleLogin(credential) {

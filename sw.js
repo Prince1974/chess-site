@@ -4,7 +4,7 @@
    ressources statiques. Les navigations restent en réseau d'abord
    pour toujours servir la dernière version déployée.
    ============================================================ */
-const VERSION = '20261201b';
+const VERSION = '20261211';
 const CACHE = 'masterchessis-' + VERSION;
 
 const PRECACHE = [
@@ -40,6 +40,8 @@ const PRECACHE = [
   '/js/auth.js',
   '/js/admin.js',
   '/js/social.js',
+  '/js/tournaments.js',
+  '/js/payments.js',
   '/js/app.js'
 ];
 

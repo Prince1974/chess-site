@@ -10,6 +10,7 @@
   const App = {
     currentRoute: 'home',
     game: null,
+    activeTournament: null,
 
     init() {
       Storage.applyTheme();
@@ -91,7 +92,7 @@
     },
 
     _initRoot() {
-      document.getElementById('appRoot').innerHTML = '<section data-view="home"></section><section data-view="play"></section><section data-view="puzzles"></section><section data-view="learn"></section><section data-view="openings"></section><section data-view="analyze"></section><section data-view="community"></section><section data-view="profile"></section><section data-view="secret-dashboard"></section>';
+      document.getElementById('appRoot').innerHTML = '<section data-view="home"></section><section data-view="play"></section><section data-view="puzzles"></section><section data-view="learn"></section><section data-view="openings"></section><section data-view="analyze"></section><section data-view="tournaments"></section><section data-view="community"></section><section data-view="profile"></section><section data-view="secret-dashboard"></section>';
       this.sections = {};
       document.querySelectorAll('section[data-view]').forEach(s => {
         this.sections[s.dataset.view] = s;
@@ -322,7 +323,7 @@
     },
 
     navigate(route, replace = false) {
-      const valid = ['home', 'play', 'puzzles', 'learn', 'openings', 'analyze', 'community', 'profile', 'secret-dashboard'];
+      const valid = ['home', 'play', 'puzzles', 'learn', 'openings', 'analyze', 'tournaments', 'community', 'profile', 'secret-dashboard'];
       if (!valid.includes(route)) route = 'home';
       // Fermer la nav mobile proprement
       if (this._setMenu) this._setMenu(false);
@@ -596,6 +597,7 @@
         learn: () => this.renderLearn(sec),
         openings: () => this.renderOpenings(sec),
         analyze: () => this.renderAnalyze(sec),
+        tournaments: () => this.renderTournaments(sec),
         community: () => this.renderCommunity(sec),
         profile: () => this.renderProfile(sec),
         'secret-dashboard': () => this.renderAdmin(sec)
@@ -1039,6 +1041,7 @@
         { icon: '📚', title: 'Académie interactive', desc: 'Cours guidés pas-à-pas avec un coach virtuel.', route: 'learn' },
         { icon: '📖', title: 'Ouvertures', desc: 'Explorez les grandes ouvertures et leurs plans stratégiques.', route: 'openings' },
         { icon: '🔬', title: 'Analyse', desc: 'Analysez vos parties coup par coup avec évaluation en temps réel.', route: 'analyze' },
+        { icon: '🏆', title: 'Tournois', desc: 'Créez ou rejoignez des tournois gratuits et Pro, en élimination directe ou arena.', route: 'tournaments' },
         { icon: '🦉', title: 'Coach vocal', desc: 'Un entraîneur qui vous parle pendant les leçons, les puzzles et vos parties.', coach: true }
       ];
       items.forEach(it => {
@@ -1188,6 +1191,50 @@
           if (window.Coach) Coach.say(coachTips[this._coachIdx], { speak: true, ms: 8000 });
         });
       }
+
+      // --- Tarifs : gratuit vs Pro ---
+      const pricing = document.createElement('div');
+      pricing.className = 'home-section';
+      const proActive = Storage.isPro() && !Storage.isAdmin();
+      pricing.innerHTML = `
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Transparence totale</div>
+            <h2 class="section-title"><span class="ico">💎</span> Ce qui est gratuit, ce qui est Pro</h2>
+            <div class="section-sub">Le cœur de Masterchessis reste gratuit. Pro finance le site et débloque l'entraînement avancé.</div>
+          </div>
+          <button class="btn btn-sm" data-go="tournaments">🏆 Voir les tournois</button>
+        </div>
+        <div class="home-pricing-grid">
+          <div class="card home-pricing-free">
+            <span class="badge badge-green">GRATUIT</span>
+            <h3>Jouer & progresser</h3>
+            <ul class="home-pricing-list">
+              <li>✓ Parties vs IA (10 niveaux)</li>
+              <li>✓ Multijoueur, amis & communauté</li>
+              <li>✓ Puzzles, leçons débutant, ouvertures</li>
+              <li>✓ Analyse standard (profondeur 10)</li>
+              <li>✓ Tournois gratuits + création gratuite</li>
+            </ul>
+            <button class="btn btn-secondary btn-block" data-go="play">Jouer gratuitement</button>
+          </div>
+          <div class="card home-pricing-pro">
+            <span class="badge badge-gold">💎 PRO · 1$/mois</span>
+            <h3>Tout débloquer</h3>
+            <ul class="home-pricing-list">
+              <li>✦ Analyse Pro (profondeur 18+)</li>
+              <li>✦ Bilan de partie Pro</li>
+              <li>✦ Puzzles illimités & cours avancés</li>
+              <li>✦ Tournois Pro : créer et jouer</li>
+              <li>✦ Badge Pro, sans publicité</li>
+            </ul>
+            <button class="btn btn-cta btn-block" id="homeProBtn">${proActive ? 'Vous êtes Pro ✓' : 'Découvrir Pro →'}</button>
+          </div>
+        </div>
+      `;
+      sec.appendChild(pricing);
+      const homeProBtn = pricing.querySelector('#homeProBtn');
+      if (homeProBtn) homeProBtn.addEventListener('click', () => this.showProModal());
 
       // --- FAQ ---
       const faq = document.createElement('div');
@@ -1372,6 +1419,7 @@
     },
 
     showProModal() {
+      if (window.Payments) return Payments.openPricing();
       if (Storage.isPro() && !Storage.isAdmin()) {
         ChessUI.toast('Vous êtes déjà membre Pro ! Merci de votre soutien. 💎', 'success');
         return;
@@ -1911,6 +1959,16 @@
           if (sent) origOnMove(move);
         }
       };
+
+      // Enregistrer automatiquement le résultat d'un appariement de tournoi.
+      const origEndGame = game._endGame.bind(game);
+      game._endGame = (obj) => {
+        const wasOver = game.gameOver;
+        origEndGame(obj);
+        if (!wasOver && this.activeTournament && window.Tournaments) {
+          Tournaments.reportResult(obj.result).catch(() => {});
+        }
+      };
     },
 
     showOnlinePanel() {
@@ -1946,6 +2004,13 @@
       } else {
         Analyze.render(sec);
       }
+    },
+
+    // ===================== TOURNOIS =====================
+    renderTournaments(sec) {
+      sec.innerHTML = '';
+      if (window.Tournaments) Tournaments.render(sec);
+      else sec.innerHTML = '<div class="card center text-muted">Module Tournois non chargé.</div>';
     },
 
     // ===================== PROFIL =====================
@@ -2101,6 +2166,39 @@
         authCard.querySelector('#btnRegisterAcc').addEventListener('click', () => { if (window.Auth) Auth.openModal('register'); });
       }
       sec.appendChild(authCard);
+
+      // Abonnement Pro : statut et gestion du paiement
+      const subCard = document.createElement('div');
+      subCard.className = 'card mb-20';
+      const isPro = Storage.isPro() && !Storage.isAdmin();
+      subCard.innerHTML = `
+        <div class="flex justify-between items-center flex-wrap gap-15">
+          <div>
+            <div class="eyebrow">Abonnement</div>
+            <h3 class="mt-5 mb-5">${isPro ? '💎 Masterchessis Pro' : '♟ Formule gratuite'}</h3>
+            <p class="text-muted m-0" style="font-size:12.5px">${isPro ? 'Merci pour votre soutien ! Tous les outils avancés sont débloqués.' : 'Le jeu, les puzzles et les tournois gratuits restent gratuits. Passez Pro pour l’analyse avancée et les tournois Pro.'}</p>
+          </div>
+          <div class="flex gap-8 items-center flex-wrap">
+            <button class="btn ${isPro ? 'btn-secondary' : 'btn-cta'}" id="btnManageSub">${isPro ? 'Gérer mon abonnement' : 'Découvrir Pro →'}</button>
+          </div>
+        </div>
+        <div id="subPaymentsStatus" class="mt-10"></div>
+      `;
+      sec.appendChild(subCard);
+      subCard.querySelector('#btnManageSub').addEventListener('click', () => this.showProModal());
+      if (window.Payments && window.Auth && Auth.isLogged()) {
+        Payments.myStatus().then((data) => {
+          const payments = data && data.payments ? data.payments : [];
+          const pending = payments.filter(p => p.status === 'pending');
+          const statusEl = subCard.querySelector('#subPaymentsStatus');
+          if (!statusEl) return;
+          if (pending.length) {
+            statusEl.innerHTML = `<span class="badge badge-blue">⏳ ${pending.length} demande${pending.length > 1 ? 's' : ''} de paiement en vérification</span>`;
+          } else if (isPro) {
+            statusEl.innerHTML = '<span class="badge badge-green">✅ Abonnement Pro actif</span>';
+          }
+        }).catch(() => {});
+      }
 
       const clubCard = document.createElement('div');
       clubCard.className = 'card mb-20 club-cta-card';

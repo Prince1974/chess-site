@@ -104,7 +104,11 @@ if (usePostgres) {
           }
         ],
         games: [],
-        friendships: []
+        friendships: [],
+        tournaments: [],
+        tournament_players: [],
+        tournament_pairings: [],
+        payments: []
       };
       fs.writeFileSync(dbFile, JSON.stringify(initial, null, 2));
       return initial;
@@ -112,7 +116,7 @@ if (usePostgres) {
     try {
       return JSON.parse(fs.readFileSync(dbFile, 'utf8'));
     } catch (e) {
-      return { users: [], games: [], friendships: [] };
+      return { users: [], games: [], friendships: [], tournaments: [], tournament_players: [], tournament_pairings: [], payments: [] };
     }
   };
 
@@ -341,7 +345,71 @@ if (usePostgres) {
           UNIQUE(user_id, friend_id)
         );
       `);
-      // Créer admin par défaut si inexistant
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS tournaments (
+          id SERIAL PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT DEFAULT '',
+          format TEXT NOT NULL DEFAULT 'knockout',
+          time_control INTEGER NOT NULL DEFAULT 10,
+          increment INTEGER NOT NULL DEFAULT 0,
+          max_players INTEGER NOT NULL DEFAULT 16,
+          entry_type TEXT NOT NULL DEFAULT 'free',
+          entry_fee INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'upcoming',
+          creator_id INTEGER,
+          creator_name TEXT,
+          starts_at TIMESTAMPTZ,
+          current_round INTEGER NOT NULL DEFAULT 0,
+          winner_username TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS tournament_players (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL,
+          user_id INTEGER,
+          username TEXT NOT NULL,
+          rating INTEGER DEFAULT 1200,
+          region TEXT DEFAULT '',
+          seed INTEGER DEFAULT 0,
+          eliminated BOOLEAN DEFAULT FALSE,
+          joined_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(tournament_id, username)
+        );
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS tournament_pairings (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL,
+          round INTEGER NOT NULL DEFAULT 1,
+          match_index INTEGER NOT NULL DEFAULT 0,
+          white_username TEXT,
+          black_username TEXT,
+          white_id INTEGER,
+          black_id INTEGER,
+          room_code TEXT,
+          result TEXT,
+          winner_username TEXT,
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS payments (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER,
+          username TEXT,
+          plan TEXT NOT NULL,
+          method TEXT NOT NULL DEFAULT 'paypal',
+          amount_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
+          reference TEXT DEFAULT '',
+          note TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
       // Créer admin par défaut si inexistant
       const adminExists = await dbGet('SELECT id FROM users WHERE username = ?', ['admin']);
       if (!adminExists) {
@@ -1071,6 +1139,796 @@ app.get('/api/admin/stats', adminMiddleware, async (req, res) => {
 });
 
 /* ============================================================
+   TOURNOIS & PAIEMENTS — Dépôt de données
+   ============================================================ */
+const PAYMENT_PLANS = {
+  monthly: { id: 'monthly', label: 'Mensuel', amount: 1, days: 30 },
+  yearly: { id: 'yearly', label: 'Annuel', amount: 10, days: 365 }
+};
+const PAYMENT_METHODS = ['paypal', 'card', 'uba'];
+
+function nextId(rows) {
+  return (rows || []).reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1;
+}
+
+function jsonDb() {
+  const db = jsonRead();
+  ['tournaments', 'tournament_players', 'tournament_pairings', 'payments'].forEach((key) => {
+    if (!Array.isArray(db[key])) db[key] = [];
+  });
+  return db;
+}
+
+function isAdminUser(user) {
+  return !!user && (user.role === 'admin' || user.username === 'admin');
+}
+
+function requireAuth(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Connexion requise pour cette action.' });
+  next();
+}
+
+async function fullUser(req) {
+  if (!req.user) return null;
+  try {
+    return await dbGet('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  } catch (e) {
+    return null;
+  }
+}
+
+// Sérialise les écritures d'un même tournoi (deux joueurs peuvent envoyer
+// le résultat de la même partie en même temps).
+const tournamentQueues = new Map();
+function withTournamentLock(id, task) {
+  const key = String(id);
+  const previous = tournamentQueues.get(key) || Promise.resolve();
+  const run = previous.then(task, task);
+  tournamentQueues.set(key, run);
+  const cleanup = () => {
+    if (tournamentQueues.get(key) === run) tournamentQueues.delete(key);
+  };
+  run.then(cleanup, cleanup);
+  return run;
+}
+
+const TournamentRepo = {
+  async list() {
+    if (usePostgres) return await dbQuery('SELECT * FROM tournaments ORDER BY id DESC');
+    return jsonDb().tournaments.slice().sort((a, b) => Number(b.id) - Number(a.id));
+  },
+  async get(id) {
+    if (usePostgres) return await dbGet('SELECT * FROM tournaments WHERE id = ?', [id]);
+    return jsonDb().tournaments.find(t => Number(t.id) === Number(id)) || null;
+  },
+  async create(data) {
+    if (usePostgres) {
+      const cols = ['name', 'description', 'format', 'time_control', 'increment', 'max_players', 'entry_type', 'entry_fee', 'status', 'creator_id', 'creator_name', 'starts_at', 'current_round', 'winner_username'];
+      const rows = await dbQuery(
+        `INSERT INTO tournaments (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')}) RETURNING *`,
+        cols.map(c => data[c] == null ? null : data[c])
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const t = Object.assign({
+      id: nextId(db.tournaments),
+      created_at: new Date().toISOString()
+    }, data);
+    db.tournaments.push(t);
+    jsonWrite(db);
+    return t;
+  },
+  async update(id, patch) {
+    const keys = Object.keys(patch || {});
+    if (!keys.length) return await this.get(id);
+    if (usePostgres) {
+      const rows = await dbQuery(
+        `UPDATE tournaments SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ? RETURNING *`,
+        keys.map(k => patch[k]).concat([id])
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const t = db.tournaments.find(row => Number(row.id) === Number(id));
+    if (t) { Object.assign(t, patch); jsonWrite(db); }
+    return t;
+  },
+  async remove(id) {
+    if (usePostgres) {
+      await dbRun('DELETE FROM tournament_players WHERE tournament_id = ?', [id]);
+      await dbRun('DELETE FROM tournament_pairings WHERE tournament_id = ?', [id]);
+      await dbRun('DELETE FROM tournaments WHERE id = ?', [id]);
+      return;
+    }
+    const db = jsonDb();
+    db.tournaments = db.tournaments.filter(t => Number(t.id) !== Number(id));
+    db.tournament_players = db.tournament_players.filter(p => Number(p.tournament_id) !== Number(id));
+    db.tournament_pairings = db.tournament_pairings.filter(p => Number(p.tournament_id) !== Number(id));
+    jsonWrite(db);
+  }
+};
+
+const TournamentPlayerRepo = {
+  async listAll() {
+    if (usePostgres) return await dbQuery('SELECT * FROM tournament_players ORDER BY joined_at ASC');
+    return jsonDb().tournament_players.slice();
+  },
+  async list(tournamentId) {
+    if (usePostgres) return await dbQuery('SELECT * FROM tournament_players WHERE tournament_id = ? ORDER BY joined_at ASC, id ASC', [tournamentId]);
+    return jsonDb().tournament_players
+      .filter(p => Number(p.tournament_id) === Number(tournamentId))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+  },
+  async get(tournamentId, username) {
+    const wanted = String(username || '').toLowerCase();
+    if (usePostgres) {
+      return await dbGet('SELECT * FROM tournament_players WHERE tournament_id = ? AND LOWER(username) = LOWER(?)', [tournamentId, username]);
+    }
+    return jsonDb().tournament_players.find(p =>
+      Number(p.tournament_id) === Number(tournamentId) && String(p.username || '').toLowerCase() === wanted
+    ) || null;
+  },
+  async add(tournamentId, data) {
+    if (usePostgres) {
+      const rows = await dbQuery(
+        'INSERT INTO tournament_players (tournament_id, user_id, username, rating, region, seed, eliminated) VALUES (?,?,?,?,?,?,?) RETURNING *',
+        [tournamentId, data.user_id || null, data.username, data.rating || 1200, data.region || '', data.seed || 0, false]
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const player = {
+      id: nextId(db.tournament_players),
+      tournament_id: Number(tournamentId),
+      user_id: data.user_id || null,
+      username: data.username,
+      rating: data.rating || 1200,
+      region: data.region || '',
+      seed: data.seed || 0,
+      eliminated: false,
+      joined_at: new Date().toISOString()
+    };
+    db.tournament_players.push(player);
+    jsonWrite(db);
+    return player;
+  },
+  async remove(tournamentId, username) {
+    if (usePostgres) {
+      await dbRun('DELETE FROM tournament_players WHERE tournament_id = ? AND LOWER(username) = LOWER(?)', [tournamentId, username]);
+      return;
+    }
+    const db = jsonDb();
+    db.tournament_players = db.tournament_players.filter(p =>
+      !(Number(p.tournament_id) === Number(tournamentId) && String(p.username || '').toLowerCase() === String(username || '').toLowerCase())
+    );
+    jsonWrite(db);
+  },
+  async setEliminated(tournamentId, username, value) {
+    if (usePostgres) {
+      await dbRun('UPDATE tournament_players SET eliminated = ? WHERE tournament_id = ? AND LOWER(username) = LOWER(?)', [!!value, tournamentId, username]);
+      return;
+    }
+    const db = jsonDb();
+    const p = db.tournament_players.find(x =>
+      Number(x.tournament_id) === Number(tournamentId) && String(x.username || '').toLowerCase() === String(username || '').toLowerCase()
+    );
+    if (p) { p.eliminated = !!value; jsonWrite(db); }
+  }
+};
+
+const TournamentPairingRepo = {
+  async list(tournamentId) {
+    if (usePostgres) return await dbQuery('SELECT * FROM tournament_pairings WHERE tournament_id = ? ORDER BY round ASC, match_index ASC, id ASC', [tournamentId]);
+    return jsonDb().tournament_pairings
+      .filter(p => Number(p.tournament_id) === Number(tournamentId))
+      .sort((a, b) => (Number(a.round) - Number(b.round)) || (Number(a.match_index) - Number(b.match_index)) || (Number(a.id) - Number(b.id)));
+  },
+  async get(id) {
+    if (usePostgres) return await dbGet('SELECT * FROM tournament_pairings WHERE id = ?', [id]);
+    return jsonDb().tournament_pairings.find(p => Number(p.id) === Number(id)) || null;
+  },
+  async create(tournamentId, data) {
+    if (usePostgres) {
+      const rows = await dbQuery(
+        'INSERT INTO tournament_pairings (tournament_id, round, match_index, white_username, black_username, white_id, black_id, room_code, result, winner_username, status) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING *',
+        [tournamentId, data.round, data.match_index, data.white_username || null, data.black_username || null, data.white_id || null, data.black_id || null, data.room_code || null, data.result || null, data.winner_username || null, data.status || 'pending']
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const pairing = {
+      id: nextId(db.tournament_pairings),
+      tournament_id: Number(tournamentId),
+      round: Number(data.round) || 1,
+      match_index: Number(data.match_index) || 0,
+      white_username: data.white_username || null,
+      black_username: data.black_username || null,
+      white_id: data.white_id || null,
+      black_id: data.black_id || null,
+      room_code: data.room_code || null,
+      result: data.result || null,
+      winner_username: data.winner_username || null,
+      status: data.status || 'pending',
+      created_at: new Date().toISOString()
+    };
+    db.tournament_pairings.push(pairing);
+    jsonWrite(db);
+    return pairing;
+  },
+  async update(id, patch) {
+    const keys = Object.keys(patch || {});
+    if (!keys.length) return await this.get(id);
+    if (usePostgres) {
+      const rows = await dbQuery(
+        `UPDATE tournament_pairings SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ? RETURNING *`,
+        keys.map(k => patch[k]).concat([id])
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const p = db.tournament_pairings.find(x => Number(x.id) === Number(id));
+    if (p) { Object.assign(p, patch); jsonWrite(db); }
+    return p;
+  }
+};
+
+const PaymentRepo = {
+  async create(data) {
+    if (usePostgres) {
+      const rows = await dbQuery(
+        'INSERT INTO payments (user_id, username, plan, method, amount_usd, reference, note, status) VALUES (?,?,?,?,?,?,?,?) RETURNING *',
+        [data.user_id || null, data.username, data.plan, data.method, data.amount, data.reference || '', data.note || '', 'pending']
+      );
+      return rows[0];
+    }
+    const db = jsonDb();
+    const payment = Object.assign({
+      id: nextId(db.payments),
+      created_at: new Date().toISOString(),
+      status: 'pending'
+    }, data);
+    db.payments.push(payment);
+    jsonWrite(db);
+    return payment;
+  },
+  async listMine(userId) {
+    if (usePostgres) return await dbQuery('SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC', [userId]);
+    return jsonDb().payments.filter(p => Number(p.user_id) === Number(userId)).sort((a, b) => Number(b.id) - Number(a.id));
+  },
+  async listAll() {
+    if (usePostgres) return await dbQuery('SELECT * FROM payments ORDER BY id DESC');
+    return jsonDb().payments.slice().sort((a, b) => Number(b.id) - Number(a.id));
+  },
+  async get(id) {
+    if (usePostgres) return await dbGet('SELECT * FROM payments WHERE id = ?', [id]);
+    return jsonDb().payments.find(p => Number(p.id) === Number(id)) || null;
+  },
+  async updateStatus(id, status) {
+    if (usePostgres) {
+      const rows = await dbQuery('UPDATE payments SET status = ? WHERE id = ? RETURNING *', [status, id]);
+      return rows[0];
+    }
+    const db = jsonDb();
+    const p = db.payments.find(x => Number(x.id) === Number(id));
+    if (p) { p.status = status; jsonWrite(db); }
+    return p;
+  }
+};
+
+/* ---------- Génération des appariements ---------- */
+function shuffleArray(arr) {
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function tournamentRoomCode() {
+  let code = genCode();
+  let guard = 0;
+  while ((typeof rooms !== 'undefined' && rooms.has(code)) && guard < 50) {
+    code = genCode();
+    guard++;
+  }
+  return code;
+}
+
+function buildRoundPairings(round, players) {
+  const list = shuffleArray(players);
+  const pairings = [];
+  let index = 0;
+  if (list.length % 2 === 1) {
+    const bye = list.pop();
+    pairings.push({
+      round,
+      match_index: index++,
+      white_username: bye.username,
+      black_username: null,
+      white_id: bye.user_id || null,
+      black_id: null,
+      room_code: null,
+      result: 'bye',
+      winner_username: bye.username,
+      status: 'bye'
+    });
+  }
+  for (let i = 0; i < list.length; i += 2) {
+    const a = list[i];
+    const b = list[i + 1];
+    if (!b) {
+      pairings.push({
+        round,
+        match_index: index++,
+        white_username: a.username,
+        black_username: null,
+        white_id: a.user_id || null,
+        black_id: null,
+        room_code: null,
+        result: 'bye',
+        winner_username: a.username,
+        status: 'bye'
+      });
+      continue;
+    }
+    pairings.push({
+      round,
+      match_index: index++,
+      white_username: a.username,
+      black_username: b.username,
+      white_id: a.user_id || null,
+      black_id: b.user_id || null,
+      room_code: tournamentRoomCode(),
+      result: null,
+      winner_username: null,
+      status: 'pending'
+    });
+  }
+  return pairings;
+}
+
+async function savePairings(tournamentId, pairings) {
+  const saved = [];
+  for (const pair of pairings) {
+    saved.push(await TournamentPairingRepo.create(tournamentId, pair));
+  }
+  return saved;
+}
+
+function arenaScore(players, pairings) {
+  const scores = {};
+  for (const p of players) {
+    scores[p.username.toLowerCase()] = { player: p, points: 0, wins: 0, draws: 0, played: 0 };
+  }
+  for (const pair of pairings) {
+    if (pair.status !== 'completed' || !pair.result) continue;
+    const w = scores[String(pair.white_username || '').toLowerCase()];
+    const b = scores[String(pair.black_username || '').toLowerCase()];
+    if (w) { w.played++; }
+    if (b) { b.played++; }
+    if (pair.result === '1-0') {
+      if (w) { w.points += 1; w.wins++; }
+    } else if (pair.result === '0-1') {
+      if (b) { b.points += 1; b.wins++; }
+    } else if (pair.result === '1/2-1/2') {
+      if (w) { w.points += 0.5; w.draws++; }
+      if (b) { b.points += 0.5; b.draws++; }
+    }
+  }
+  return Object.values(scores).sort((a, b) =>
+    (b.points - a.points) || ((b.player.rating || 1200) - (a.player.rating || 1200))
+  );
+}
+
+async function advanceTournament(tournamentId) {
+  const tournament = await TournamentRepo.get(tournamentId);
+  if (!tournament) return null;
+  const pairings = await TournamentPairingRepo.list(tournamentId);
+  if (!pairings.length) return tournament;
+  const currentRound = Math.max(...pairings.map(p => Number(p.round) || 1));
+  const roundPairings = pairings.filter(p => Number(p.round) === currentRound);
+  const roundDone = roundPairings.every(p => p.status === 'completed' || p.status === 'bye');
+  if (!roundDone) return tournament;
+
+  if (tournament.format === 'knockout') {
+    const winners = roundPairings.map(p => p.winner_username).filter(Boolean);
+    if (winners.length <= 1) {
+      return await TournamentRepo.update(tournamentId, {
+        status: 'finished',
+        winner_username: winners[0] || null
+      });
+    }
+    if (Number(tournament.current_round) !== currentRound) return tournament;
+    const players = await TournamentPlayerRepo.list(tournamentId);
+    const byName = {};
+    for (const p of players) byName[String(p.username).toLowerCase()] = p;
+    const nextPlayers = winners.map(name => byName[String(name).toLowerCase()] || { username: name });
+    const nextRound = currentRound + 1;
+    await savePairings(tournamentId, buildRoundPairings(nextRound, nextPlayers));
+    return await TournamentRepo.update(tournamentId, { current_round: nextRound });
+  }
+
+  return tournament;
+}
+
+function publicTournament(t, playersCount) {
+  return Object.assign({}, t, {
+    players_count: playersCount == null ? undefined : playersCount
+  });
+}
+
+/* ---------- API Tournois ---------- */
+app.get('/api/tournaments', async (req, res) => {
+  try {
+    const tournaments = await TournamentRepo.list();
+    const players = await TournamentPlayerRepo.listAll();
+    const counts = {};
+    for (const p of players) counts[p.tournament_id] = (counts[p.tournament_id] || 0) + 1;
+    res.json({ tournaments: tournaments.map(t => publicTournament(t, counts[t.id] || 0)) });
+  } catch (err) {
+    console.error('Erreur liste tournois:', err);
+    res.status(500).json({ error: 'Impossible de charger les tournois.' });
+  }
+});
+
+app.get('/api/tournaments/:id', async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    const players = await TournamentPlayerRepo.list(tournament.id);
+    const pairingList = await TournamentPairingRepo.list(tournament.id);
+    const standings = tournament.format === 'arena' ? arenaScore(players, pairingList) : null;
+    res.json({ tournament, players, pairings: pairingList, standings });
+  } catch (err) {
+    console.error('Erreur détail tournoi:', err);
+    res.status(500).json({ error: 'Impossible de charger ce tournoi.' });
+  }
+});
+
+app.post('/api/tournaments', requireAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (name.length < 3) return res.status(400).json({ error: 'Le nom du tournoi doit contenir au moins 3 caractères.' });
+    const format = body.format === 'arena' ? 'arena' : 'knockout';
+    const timeControl = Math.min(60, Math.max(1, parseInt(body.timeControl, 10) || 10));
+    const increment = Math.min(60, Math.max(0, parseInt(body.increment, 10) || 0));
+    const maxPlayers = Math.min(64, Math.max(2, parseInt(body.maxPlayers, 10) || 8));
+    const entryType = body.entryType === 'pro' ? 'pro' : 'free';
+    const user = await fullUser(req);
+    if (entryType === 'pro' && !isAdminUser(req.user) && !(user && user.is_pro)) {
+      return res.status(403).json({ error: 'Les tournois Pro sont réservés aux membres Pro. Passez Pro pour en créer.' });
+    }
+    let startsAt = body.startsAt ? new Date(body.startsAt) : new Date(Date.now() + 60 * 60 * 1000);
+    if (isNaN(startsAt.getTime())) startsAt = new Date(Date.now() + 60 * 60 * 1000);
+    const tournament = await TournamentRepo.create({
+      name,
+      description: String(body.description || '').trim().slice(0, 500),
+      format,
+      time_control: timeControl,
+      increment,
+      max_players: maxPlayers,
+      entry_type: entryType,
+      entry_fee: 0,
+      status: 'upcoming',
+      creator_id: req.user.id,
+      creator_name: req.user.username,
+      starts_at: startsAt.toISOString(),
+      current_round: 0,
+      winner_username: null
+    });
+    await TournamentPlayerRepo.add(tournament.id, {
+      user_id: req.user.id,
+      username: req.user.username,
+      rating: user ? user.rating : 1200,
+      region: user ? user.region : ''
+    });
+    res.status(201).json({ tournament });
+  } catch (err) {
+    console.error('Erreur création tournoi:', err);
+    res.status(500).json({ error: 'Impossible de créer le tournoi.' });
+  }
+});
+
+app.post('/api/tournaments/:id/join', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    if (tournament.status !== 'upcoming') return res.status(400).json({ error: 'Ce tournoi a déjà commencé.' });
+    const existing = await TournamentPlayerRepo.get(tournament.id, req.user.username);
+    if (existing) return res.json({ ok: true, already: true });
+    const players = await TournamentPlayerRepo.list(tournament.id);
+    if (players.length >= Number(tournament.max_players)) {
+      return res.status(400).json({ error: 'Ce tournoi est complet.' });
+    }
+    const user = await fullUser(req);
+    if (tournament.entry_type === 'pro' && !isAdminUser(req.user) && !(user && user.is_pro)) {
+      return res.status(403).json({ error: 'Ce tournoi est réservé aux membres Pro.' });
+    }
+    await TournamentPlayerRepo.add(tournament.id, {
+      user_id: req.user.id,
+      username: req.user.username,
+      rating: user ? user.rating : 1200,
+      region: user ? user.region : ''
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Erreur inscription tournoi:', err);
+    res.status(500).json({ error: 'Inscription impossible.' });
+  }
+});
+
+app.post('/api/tournaments/:id/leave', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    if (tournament.status !== 'upcoming') return res.status(400).json({ error: 'Impossible de quitter un tournoi en cours.' });
+    await TournamentPlayerRepo.remove(tournament.id, req.user.username);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Impossible de quitter le tournoi.' });
+  }
+});
+
+app.post('/api/tournaments/:id/start', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    if (!isAdminUser(req.user) && Number(tournament.creator_id) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'Seul le créateur peut lancer ce tournoi.' });
+    }
+    if (tournament.status !== 'upcoming') return res.status(400).json({ error: 'Ce tournoi a déjà été lancé.' });
+    const players = await TournamentPlayerRepo.list(tournament.id);
+    if (players.length < 2) return res.status(400).json({ error: 'Il faut au moins 2 joueurs pour lancer le tournoi.' });
+    await savePairings(tournament.id, buildRoundPairings(1, players));
+    const updated = await TournamentRepo.update(tournament.id, {
+      status: 'live',
+      current_round: 1,
+      starts_at: new Date().toISOString()
+    });
+    res.json({ ok: true, tournament: updated });
+  } catch (err) {
+    console.error('Erreur démarrage tournoi:', err);
+    res.status(500).json({ error: 'Impossible de lancer le tournoi.' });
+  }
+});
+
+app.post('/api/tournaments/:id/next-round', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    if (!isAdminUser(req.user) && Number(tournament.creator_id) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'Seul le créateur peut lancer la ronde suivante.' });
+    }
+    if (tournament.format !== 'arena') return res.status(400).json({ error: 'Réservé aux tournois Arena.' });
+    if (tournament.status === 'finished') return res.status(400).json({ error: 'Tournoi terminé.' });
+    const players = await TournamentPlayerRepo.list(tournament.id);
+    const pairings = await TournamentPairingRepo.list(tournament.id);
+    const currentRound = Math.max(0, ...pairings.map(p => Number(p.round) || 1));
+    const pending = pairings.filter(p => Number(p.round) === currentRound && p.status === 'pending');
+    if (pending.length) return res.status(400).json({ error: 'Toutes les parties de la ronde doivent être terminées.' });
+    const ranked = arenaScore(players, pairings).map(s => s.player);
+    const nextRound = currentRound + 1;
+    const previous = {};
+    for (const p of pairings) {
+      if (!p.white_username || !p.black_username) continue;
+      const w = p.white_username.toLowerCase();
+      const b = p.black_username.toLowerCase();
+      (previous[w] = previous[w] || new Set()).add(b);
+      (previous[b] = previous[b] || new Set()).add(w);
+    }
+    const list = ranked.slice();
+    const pairingsNext = [];
+    let index = 0;
+    while (list.length >= 2) {
+      const a = list.shift();
+      let opponentIndex = list.findIndex(candidate =>
+        !(previous[String(a.username).toLowerCase()] || new Set()).has(String(candidate.username).toLowerCase())
+      );
+      if (opponentIndex === -1) opponentIndex = 0;
+      const b = list.splice(opponentIndex, 1)[0];
+      pairingsNext.push({
+        round: nextRound,
+        match_index: index++,
+        white_username: a.username,
+        black_username: b.username,
+        white_id: a.user_id || null,
+        black_id: b.user_id || null,
+        room_code: tournamentRoomCode(),
+        result: null,
+        winner_username: null,
+        status: 'pending'
+      });
+    }
+    if (list.length === 1) {
+      const bye = list[0];
+      pairingsNext.push({
+        round: nextRound,
+        match_index: index++,
+        white_username: bye.username,
+        black_username: null,
+        white_id: bye.user_id || null,
+        black_id: null,
+        room_code: null,
+        result: 'bye',
+        winner_username: bye.username,
+        status: 'bye'
+      });
+    }
+    await savePairings(tournament.id, pairingsNext);
+    const updated = await TournamentRepo.update(tournament.id, { current_round: nextRound, status: 'live' });
+    res.json({ ok: true, tournament: updated });
+  } catch (err) {
+    console.error('Erreur ronde suivante:', err);
+    res.status(500).json({ error: 'Impossible de générer la ronde suivante.' });
+  }
+});
+
+app.post('/api/tournaments/:id/pairings/:pairingId/result', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    const pairing = await TournamentPairingRepo.get(req.params.pairingId);
+    if (!pairing || Number(pairing.tournament_id) !== Number(tournament.id)) {
+      return res.status(404).json({ error: 'Partie de tournoi introuvable.' });
+    }
+    const me = String(req.user.username || '').toLowerCase();
+    const inPairing = [pairing.white_username, pairing.black_username]
+      .some(name => name && String(name).toLowerCase() === me);
+    if (!isAdminUser(req.user) && !inPairing) {
+      return res.status(403).json({ error: 'Vous ne participez pas à cette partie.' });
+    }
+    if (pairing.status === 'completed' || pairing.status === 'bye') {
+      return res.json({ ok: true, pairing });
+    }
+    const result = String((req.body || {}).result || '');
+    if (!['1-0', '0-1', '1/2-1/2'].includes(result)) {
+      return res.status(400).json({ error: 'Résultat invalide.' });
+    }
+    let white = String((req.body || {}).whiteUsername || pairing.white_username || '');
+    let black = String((req.body || {}).blackUsername || pairing.black_username || '');
+    const expected = [pairing.white_username, pairing.black_username]
+      .filter(Boolean).map(name => String(name).toLowerCase());
+    if (!expected.includes(white.toLowerCase()) || !expected.includes(black.toLowerCase()) || white.toLowerCase() === black.toLowerCase()) {
+      white = pairing.white_username;
+      black = pairing.black_username;
+    }
+    let winner = null;
+    if (result === '1-0') winner = white;
+    else if (result === '0-1') winner = black;
+    else if (tournament.format === 'knockout') {
+      const players = await TournamentPlayerRepo.list(tournament.id);
+      const ratingOf = (name) => {
+        const p = players.find(x => String(x.username).toLowerCase() === String(name).toLowerCase());
+        return p ? Number(p.rating) || 1200 : 1200;
+      };
+      winner = ratingOf(white) >= ratingOf(black) ? white : black;
+    }
+
+    await withTournamentLock(tournament.id, async () => {
+      const fresh = await TournamentPairingRepo.get(pairing.id);
+      if (!fresh || fresh.status === 'completed' || fresh.status === 'bye') return;
+      await TournamentPairingRepo.update(pairing.id, {
+        white_username: white,
+        black_username: black,
+        result,
+        winner_username: winner,
+        status: 'completed'
+      });
+      if (tournament.format === 'knockout' && winner) {
+        const loser = winner.toLowerCase() === String(white).toLowerCase() ? black : white;
+        await TournamentPlayerRepo.setEliminated(tournament.id, loser, true);
+      }
+      await advanceTournament(tournament.id);
+    });
+
+    const updatedPairing = await TournamentPairingRepo.get(pairing.id);
+    res.json({ ok: true, pairing: updatedPairing });
+  } catch (err) {
+    console.error('Erreur résultat tournoi:', err);
+    res.status(500).json({ error: 'Impossible d’enregistrer le résultat.' });
+  }
+});
+
+app.post('/api/tournaments/:id/delete', requireAuth, async (req, res) => {
+  try {
+    const tournament = await TournamentRepo.get(req.params.id);
+    if (!tournament) return res.status(404).json({ error: 'Tournoi introuvable.' });
+    if (!isAdminUser(req.user) && Number(tournament.creator_id) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'Seul le créateur peut supprimer ce tournoi.' });
+    }
+    await TournamentRepo.remove(tournament.id);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Impossible de supprimer le tournoi.' });
+  }
+});
+
+/* ---------- API Paiements ---------- */
+app.post('/api/payments/request', requireAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const plan = PAYMENT_PLANS[String(body.plan || '')];
+    if (!plan) return res.status(400).json({ error: 'Formule invalide.' });
+    const method = PAYMENT_METHODS.includes(body.method) ? body.method : 'paypal';
+    const user = await fullUser(req);
+    if (user && user.is_pro) return res.status(400).json({ error: 'Votre compte est déjà Pro.' });
+    const reference = String(body.reference || '').trim().slice(0, 120);
+    const note = String(body.note || '').trim().slice(0, 400);
+    if (!reference) return res.status(400).json({ error: 'Indiquez la référence de votre transaction.' });
+    const payment = await PaymentRepo.create({
+      user_id: req.user.id,
+      username: req.user.username,
+      plan: plan.id,
+      method,
+      amount_usd: plan.amount,
+      reference,
+      note
+    });
+    res.status(201).json({ payment, plan });
+  } catch (err) {
+    console.error('Erreur demande paiement:', err);
+    res.status(500).json({ error: 'Impossible d’enregistrer la demande de paiement.' });
+  }
+});
+
+app.get('/api/payments/mine', requireAuth, async (req, res) => {
+  try {
+    const payments = await PaymentRepo.listMine(req.user.id);
+    res.json({ payments });
+  } catch (err) {
+    res.status(500).json({ error: 'Impossible de charger vos paiements.' });
+  }
+});
+
+app.get('/api/payments/plans', (req, res) => {
+  res.json({
+    plans: Object.values(PAYMENT_PLANS),
+    methods: PAYMENT_METHODS,
+    paypal: process.env.PAYPAL_EMAIL || 'princewando7@gmail.com',
+    paypalLink: process.env.PAYPAL_ME || 'https://www.paypal.com/paypalme/princewando7'
+  });
+});
+
+/* ---------- API Admin Paiements ---------- */
+app.get('/api/admin/payments', adminMiddleware, async (req, res) => {
+  try {
+    const payments = await PaymentRepo.listAll();
+    res.json({ payments });
+  } catch (err) {
+    res.status(500).json({ error: 'Impossible de charger les paiements.' });
+  }
+});
+
+app.post('/api/admin/payments/:id/approve', adminMiddleware, async (req, res) => {
+  try {
+    const payment = await PaymentRepo.get(req.params.id);
+    if (!payment) return res.status(404).json({ error: 'Paiement introuvable.' });
+    await PaymentRepo.updateStatus(payment.id, 'approved');
+    if (payment.user_id) {
+      await dbRun('UPDATE users SET is_pro = ? WHERE id = ?', [true, payment.user_id]);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Erreur validation paiement:', err);
+    res.status(500).json({ error: 'Impossible de valider ce paiement.' });
+  }
+});
+
+app.post('/api/admin/payments/:id/reject', adminMiddleware, async (req, res) => {
+  try {
+    const payment = await PaymentRepo.get(req.params.id);
+    if (!payment) return res.status(404).json({ error: 'Paiement introuvable.' });
+    await PaymentRepo.updateStatus(payment.id, 'rejected');
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Impossible de refuser ce paiement.' });
+  }
+});
+
+/* ============================================================
    SERVEUR HTTP + SOCKET.IO MULTIJOUEUR TEMPS REEL
    ============================================================ */
 const server = http.createServer(app);
@@ -1229,6 +2087,54 @@ io.on('connection', async (socket) => {
     const room = rooms.get(code);
     if (!room) return socket.emit('room_error', { message: 'Partie introuvable ou expirée.' });
     if (room.black) return socket.emit('room_error', { message: 'Partie déjà complète.' });
+    room.black = {
+      socketId: socket.id, username: socket.data.profile.username,
+      userId: socket.data.profile.userId, rating: socket.data.profile.rating,
+      region: socket.data.profile.region
+    };
+    socket.join(code);
+    socket.data.roomCode = code;
+    socket.emit('room_joined', {
+      code, color: 'b', fen: room.chess.fen(),
+      opponent: room.white.username,
+      opponentRating: room.white.rating,
+      opponentRegion: room.white.region
+    });
+    io.to(room.white.socketId).emit('opponent_joined', {
+      username: socket.data.profile.username,
+      rating: socket.data.profile.rating,
+      region: socket.data.profile.region
+    });
+  });
+
+  socket.on('tournament_enter_room', ({ code, time, inc }) => {
+    code = String(code || '').toUpperCase().trim();
+    if (!code) return socket.emit('room_error', { message: 'Code de partie manquant.' });
+    let room = rooms.get(code);
+    if (!room) {
+      room = {
+        chess: new Chess(),
+        white: {
+          socketId: socket.id, username: socket.data.profile.username,
+          userId: socket.data.profile.userId, rating: socket.data.profile.rating,
+          region: socket.data.profile.region
+        },
+        black: null,
+        time: Number(time) || 10,
+        inc: Number(inc) || 0,
+        type: 'tournament',
+        finished: false,
+        rematchVotes: new Set(),
+        createdAt: Date.now()
+      };
+      rooms.set(code, room);
+      socket.join(code);
+      socket.data.roomCode = code;
+      socket.emit('room_created', { code, color: 'w', type: 'tournament' });
+      return;
+    }
+    if (room.black) return socket.emit('room_error', { message: 'Cette partie de tournoi est déjà complète.' });
+    if (room.white.socketId === socket.id) return;
     room.black = {
       socketId: socket.id, username: socket.data.profile.username,
       userId: socket.data.profile.userId, rating: socket.data.profile.rating,

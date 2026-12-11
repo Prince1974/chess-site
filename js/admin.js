@@ -249,6 +249,23 @@
           </div>
         </div>
 
+        <!-- Section 2b : Paiements & Abonnements Pro -->
+        <div class="card mb-25">
+          <div class="flex justify-between items-center flex-wrap gap-15 mb-15">
+            <div>
+              <h2 class="mb-5 flex items-center gap-8">
+                <span>💳</span>
+                <span>Paiements & Abonnements Pro</span>
+              </h2>
+              <p class="text-secondary" style="font-size:13px">Vérifiez les preuves de paiement PayPal, carte bancaire ou virement UBA, puis activez le statut Pro.</p>
+            </div>
+            <button class="btn btn-sm" id="btnRefreshPayments">🔄 Rafraîchir les paiements</button>
+          </div>
+          <div id="adminPaymentsList">
+            <div class="text-muted center" style="padding:16px">Chargement des paiements…</div>
+          </div>
+        </div>
+
         <!-- Section 3 : Contrôles Godmode & Outils Système -->
         <h2 class="mb-15">👑 Contrôles d'Accès Sans Restriction (Godmode)</h2>
         <div class="card mb-25">
@@ -336,6 +353,7 @@
 
       this._bindDashboardBindings(wrap);
       this._loadUsers();
+      this._loadPayments();
     },
 
     async _loadUsers() {
@@ -384,6 +402,101 @@
       this.usersCache = users;
       if (countBadge) countBadge.textContent = `${users.length} utilisateur${users.length > 1 ? 's' : ''}`;
       this._renderUserTable();
+    },
+
+    async _loadPayments() {
+      const box = document.querySelector('#adminPaymentsList');
+      if (!box) return;
+      box.innerHTML = '<div class="text-muted center" style="padding:16px">Chargement des paiements…</div>';
+      const backendUrl = this._getBackendUrl();
+      try {
+        const res = await fetch((backendUrl || '') + '/api/admin/payments', { headers: this._getAuthHeaders() });
+        if (!res.ok) throw new Error('API indisponible');
+        const data = await res.json();
+        const list = data.payments || [];
+        if (!list.length) {
+          box.innerHTML = '<div class="text-muted center" style="padding:16px">Aucune demande de paiement pour le moment.</div>';
+          return;
+        }
+        const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const statusBadge = (st) => st === 'approved'
+          ? '<span class="badge badge-green">✅ Validé</span>'
+          : st === 'rejected'
+            ? '<span class="badge badge-red">❌ Refusé</span>'
+            : '<span class="badge badge-blue">⏳ En attente</span>';
+        box.innerHTML = `
+          <div class="table-responsive" style="overflow-x:auto">
+            <table class="table" style="width:100%;border-collapse:collapse;min-width:680px">
+              <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
+                <th style="padding:10px">#</th>
+                <th style="padding:10px">Joueur</th>
+                <th style="padding:10px">Formule</th>
+                <th style="padding:10px">Méthode</th>
+                <th style="padding:10px">Montant</th>
+                <th style="padding:10px">Référence</th>
+                <th style="padding:10px">Statut</th>
+                <th style="padding:10px;text-align:right">Actions</th>
+              </tr></thead>
+              <tbody>
+                ${list.map(p => `
+                  <tr style="border-bottom:1px solid var(--border-soft)">
+                    <td style="padding:10px;color:var(--text-muted)">${p.id}</td>
+                    <td style="padding:10px;font-weight:700">${esc(p.username || '—')}</td>
+                    <td style="padding:10px">${esc(p.plan)}</td>
+                    <td style="padding:10px">${esc(p.method)}</td>
+                    <td style="padding:10px">${Number(p.amount_usd || 0)}$</td>
+                    <td style="padding:10px;max-width:220px;overflow:hidden;text-overflow:ellipsis"><span title="${esc(p.reference)}">${esc(p.reference || '')}</span>${p.note ? '<br><small class="text-muted">' + esc(p.note) + '</small>' : ''}</td>
+                    <td style="padding:10px">${statusBadge(p.status)}</td>
+                    <td style="padding:10px;text-align:right">
+                      ${p.status === 'pending' ? `
+                        <button class="btn btn-sm btn-cta" onclick="Admin.approvePayment(${p.id})">✅ Valider</button>
+                        <button class="btn btn-sm btn-danger" onclick="Admin.rejectPayment(${p.id})">Refuser</button>
+                      ` : '<span class="text-muted" style="font-size:12px">—</span>'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = '<div class="text-danger center" style="padding:16px">Impossible de charger les paiements (serveur hors ligne).</div>';
+      }
+    },
+
+    async approvePayment(id) {
+      if (!confirm('Valider ce paiement et activer le statut Pro du joueur ?')) return;
+      const backendUrl = this._getBackendUrl();
+      try {
+        const res = await fetch((backendUrl || '') + '/api/admin/payments/' + id + '/approve', {
+          method: 'POST',
+          headers: this._getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+        ChessUI.toast('Paiement validé, compte Pro activé 💎', 'success');
+        this._loadPayments();
+        this._loadUsers();
+      } catch (e) {
+        ChessUI.toast(e.message, 'error');
+      }
+    },
+
+    async rejectPayment(id) {
+      if (!confirm('Refuser cette demande de paiement ?')) return;
+      const backendUrl = this._getBackendUrl();
+      try {
+        const res = await fetch((backendUrl || '') + '/api/admin/payments/' + id + '/reject', {
+          method: 'POST',
+          headers: this._getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erreur serveur');
+        ChessUI.toast('Paiement refusé.', 'info');
+        this._loadPayments();
+      } catch (e) {
+        ChessUI.toast(e.message, 'error');
+      }
     },
 
     _renderUserTable() {
@@ -647,6 +760,14 @@
       sortSelect.addEventListener('change', () => {
         this._renderUserTable();
       });
+
+      const btnRefreshPayments = wrap.querySelector('#btnRefreshPayments');
+      if (btnRefreshPayments) {
+        btnRefreshPayments.addEventListener('click', () => {
+          this._loadPayments();
+          ChessUI.toast('Paiements rafraîchis', 'info');
+        });
+      }
 
       wrap.querySelector('#btnRefreshUsers').addEventListener('click', () => {
         this._loadUsers();

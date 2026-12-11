@@ -696,3 +696,288 @@ body.modal-open { overflow: hidden; }
   .review-footer .btn { flex: 1 1 auto; }
   .review-current-grid { grid-template-columns: 1fr; }
 }
+
+/* ============================================================
+   Tournois
+   ============================================================ */
+.tournaments-page { display: flex; flex-direction: column; gap: 20px; }
+.tournaments-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: clamp(22px, 4vw, 40px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-soft);
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgba(240, 198, 116, 0.16), transparent 60%),
+    radial-gradient(60% 120% at 0% 100%, rgba(53, 224, 161, 0.12), transparent 60%),
+    linear-gradient(180deg, var(--bg-card), var(--bg-secondary));
+  box-shadow: var(--shadow-soft);
+}
+.tournaments-hero h1 { font-size: clamp(27px, 4vw, 40px); line-height: 1.08; margin: 8px 0 12px; }
+.tournaments-hero h1 em { color: var(--accent); font-style: normal; }
+.tournaments-hero p { color: var(--text-secondary); max-width: 640px; }
+.tournaments-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 10px; }
+.tournaments-note { font-size: 12px; color: var(--text-muted); }
+.tournaments-hero-art {
+  font-size: clamp(80px, 16vw, 170px);
+  color: rgba(240, 198, 116, 0.16);
+  line-height: 1;
+  filter: drop-shadow(0 0 30px rgba(240, 198, 116, 0.2));
+  user-select: none;
+}
+.tournament-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tournament-tab {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  transition: all .16s;
+}
+.tournament-tab:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.tournament-tab.active { background: var(--accent); color: #0d1b12; border-color: var(--accent); }
+.tournament-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.tournament-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--bg-card), var(--bg-card-2));
+  cursor: pointer;
+  transition: transform .18s, border-color .18s, box-shadow .18s;
+}
+.tournament-card:hover, .tournament-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.tournament-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.tournament-card h3 { margin: 2px 0 0; font-size: 19px; }
+.tournament-desc {
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tournament-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.tournament-meta span { background: rgba(255,255,255,.04); padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border-soft); }
+.tournament-meta-lg { margin-top: 12px; }
+.tournament-meta-lg span { font-size: 12.5px; }
+.tournament-card-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+.tournament-open { color: var(--accent); font-weight: 700; }
+.tournament-detail { display: flex; flex-direction: column; gap: 20px; }
+.tournament-detail-nav { display: flex; }
+.tournament-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: clamp(18px, 3vw, 28px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-soft);
+  background: linear-gradient(180deg, var(--bg-card), var(--bg-secondary));
+}
+.tournament-detail-head h1 { margin: 6px 0 8px; }
+.tournament-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.tournament-winner-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: var(--radius);
+  border: 1px solid var(--gold);
+  background: rgba(240, 198, 116, 0.08);
+}
+.tournament-detail-grid { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(300px, 1.2fr); gap: 16px; }
+.tournament-players { display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
+.tournament-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255,255,255,.03);
+  border: 1px solid var(--border-soft);
+}
+.tournament-player.eliminated { opacity: .5; }
+.tournament-player-name { flex: 1; font-weight: 600; font-size: 13.5px; }
+.tournament-seed {
+  width: 24px; height: 24px; flex: 0 0 24px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: rgba(255,255,255,.06);
+  font-size: 11px; font-weight: 800; color: var(--text-secondary);
+}
+.bracket-round { margin-bottom: 16px; }
+.bracket-round h4 { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; margin: 0 0 8px; }
+.pairing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255,255,255,.03);
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.pairing-row.mine { border-color: var(--accent); background: rgba(53,224,161,.07); }
+.pairing-players { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
+.pairing-vs { color: var(--text-muted); font-weight: 400; font-size: 11px; }
+.pairing-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tournament-standings { display: flex; flex-direction: column; gap: 6px; }
+.tournament-standing {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 9px;
+  background: rgba(255,255,255,.03); border: 1px solid var(--border-soft); font-size: 13px;
+}
+
+/* ============================================================
+   Tarifs & paiement
+   ============================================================ */
+.home-pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.home-pricing-free, .home-pricing-pro { display: flex; flex-direction: column; gap: 12px; padding: 22px; }
+.home-pricing-pro { border-color: var(--gold); background: linear-gradient(180deg, rgba(240,198,116,.08), var(--bg-card)); }
+.home-pricing-free h3, .home-pricing-pro h3 { margin: 0; }
+.home-pricing-list { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.home-pricing-list li { font-size: 13px; color: var(--text-secondary); }
+.home-pricing-pro .home-pricing-list li { color: var(--text-primary); }
+
+.pricing-overlay { z-index: 1000; display: grid; place-items: center; padding: 18px; overflow-y: auto; }
+.pricing-modal {
+  position: relative;
+  width: min(980px, 100%);
+  max-height: min(94dvh, 900px);
+  overflow-y: auto;
+  padding: clamp(20px, 3.5vw, 36px);
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(60% 60% at 100% 0%, rgba(240,198,116,.14), transparent 60%),
+    radial-gradient(60% 60% at 0% 100%, rgba(53,224,161,.12), transparent 60%),
+    linear-gradient(180deg, var(--bg-card), var(--bg-secondary));
+  box-shadow: 0 40px 100px rgba(0,0,0,.7);
+}
+.pricing-close {
+  position: absolute; top: 14px; right: 14px; z-index: 2;
+  width: 38px; height: 38px; border-radius: 50%;
+  border: 1px solid var(--border-soft); background: rgba(255,255,255,.05);
+  color: var(--text-secondary); cursor: pointer; font-size: 15px;
+}
+.pricing-close:hover { background: rgba(255,255,255,.1); color: var(--text-primary); }
+.pricing-hero { text-align: center; max-width: 640px; margin: 0 auto 22px; }
+.pricing-hero h2 { font-size: clamp(25px, 3.6vw, 36px); line-height: 1.1; margin: 8px 0 10px; }
+.pricing-hero h2 em { color: var(--gold); font-style: normal; }
+.pricing-hero p { color: var(--text-secondary); font-size: 14px; }
+.pricing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+.pricing-column {
+  padding: 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,.02);
+}
+.pricing-column.pro { border-color: var(--gold); background: rgba(240,198,116,.06); }
+.pricing-column-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+.pricing-badge {
+  font-size: 10px; font-weight: 800; letter-spacing: .1em; padding: 5px 9px;
+  border-radius: 999px; background: rgba(53,224,161,.15); color: var(--accent);
+}
+.pricing-badge.gold { background: rgba(240,198,116,.16); color: var(--gold); }
+.pricing-price { font-size: 26px; font-weight: 800; font-family: var(--font-display); }
+.pricing-price small { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.pricing-column ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pricing-column li { display: flex; gap: 8px; font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
+.pricing-column.pro li { color: var(--text-primary); }
+.pricing-column li span { color: var(--accent); font-weight: 800; }
+.pricing-column.pro li span { color: var(--gold); }
+.pricing-plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.pricing-plan {
+  position: relative;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 16px; border-radius: var(--radius); border: 2px solid var(--border);
+  background: var(--bg-card); color: var(--text-primary); cursor: pointer; text-align: left;
+  transition: border-color .16s, transform .16s;
+}
+.pricing-plan:hover { transform: translateY(-2px); }
+.pricing-plan.selected { border-color: var(--accent); background: rgba(53,224,161,.07); }
+.pricing-plan-badge {
+  position: absolute; top: 8px; right: 10px; font-size: 10px; font-weight: 800;
+  background: var(--gold); color: #1a1305; padding: 2px 7px; border-radius: 999px;
+}
+.pricing-plan-label { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-muted); }
+.pricing-plan-price { font-size: 24px; font-weight: 800; }
+.pricing-plan-price small { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.pricing-plan-note { font-size: 11.5px; color: var(--text-secondary); }
+.payment-mine { margin-bottom: 16px; }
+.payment-history { padding: 14px; border-radius: var(--radius); border: 1px solid var(--border-soft); background: rgba(255,255,255,.02); }
+.payment-history h3 { margin: 0 0 10px; font-size: 15px; }
+.payment-history-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 7px 0; border-top: 1px solid var(--border-soft); font-size: 12.5px; flex-wrap: wrap;
+}
+.payment-methods-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.payment-method {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 14px; border-radius: var(--radius); border: 2px solid var(--border);
+  background: var(--bg-card); color: var(--text-primary); cursor: pointer; text-align: left;
+  transition: border-color .16s, transform .16s;
+}
+.payment-method:hover { transform: translateY(-2px); }
+.payment-method.selected { border-color: var(--accent); background: rgba(53,224,161,.07); }
+.payment-method b { font-size: 14px; }
+.payment-method small { font-size: 11.5px; color: var(--text-muted); }
+.pm-icon { font-size: 22px; }
+.payment-instructions { margin-bottom: 14px; }
+.payment-instruction {
+  padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-soft);
+  background: rgba(255,255,255,.03);
+}
+.payment-instruction p { font-size: 13.5px; color: var(--text-secondary); margin: 0 0 10px; }
+.payment-instruction a { margin: 8px 0; }
+.bank-details {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px;
+  border-radius: 10px; background: rgba(0,0,0,.18); border: 1px solid var(--border-soft);
+  margin-bottom: 10px;
+}
+.bank-details div { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.bank-details span { color: var(--text-muted); }
+.payment-proof {
+  padding: 16px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: rgba(255,255,255,.03);
+}
+.payment-proof h3 { margin: 0; font-size: 16px; }
+.payment-login-cta, .payment-success {
+  padding: 16px; border-radius: var(--radius); border: 1px solid var(--border-soft);
+  background: rgba(255,255,255,.03); text-align: center;
+}
+.payment-success { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+.pricing-footnote { text-align: center; color: var(--text-muted); font-size: 12px; margin: 18px 0 0; }
+
+@media (max-width: 760px) {
+  .pricing-grid, .pricing-plan-row, .tournament-detail-grid { grid-template-columns: 1fr; }
+  .tournaments-hero-art { display: none; }
+  .tournament-detail-head { flex-direction: column; }
+}
