@@ -2141,7 +2141,7 @@
               lbEl.textContent = 'Aucun classement disponible pour l\'instant.';
             }
           }).catch(() => {
-            lbCard.querySelector('#leaderboardContent').textContent = 'Serveur backend non connecté. (Utilisez le mode local ou configurez l\'URL du serveur ci-dessous).';
+            lbCard.querySelector('#leaderboardContent').textContent = 'Serveur indisponible pour le moment. Réessayez dans quelques instants.';
           });
       } else {
         lbCard.querySelector('#leaderboardContent').textContent = 'Mode hors-ligne';
@@ -2182,26 +2182,15 @@
           }
         });
       } else {
-        // Config Serveur Backend (Visible only to Admin)
+        // Le serveur est configuré automatiquement par le déploiement.
         const cfgCard = document.createElement('div');
         cfgCard.className = 'card mb-20 border-gold';
         cfgCard.innerHTML = `
-          <h3 class="mb-10" style="color:var(--gold)">👑 Configuration du Serveur Backend (Admin)</h3>
-          <p class="text-muted mb-10" style="font-size:12px">Indiquez l'URL de votre backend Node.js (ex: <code>https://garichess-backend.onrender.com</code>). <strong>Cette configuration s'applique pour tous les utilisateurs grâce au proxy de déploiement.</strong></p>
-          <div class="flex gap-8">
-            <input class="input flex-1" id="backendUrlInput" value="${localStorage.getItem('masterchess_backend_url') || ''}" placeholder="https://garichess-backend.onrender.com">
-            <button class="btn btn-primary" id="saveBackendUrl">Enregistrer URL</button>
-          </div>
+          <h3 class="mb-10" style="color:var(--gold)">👑 Mode Administrateur</h3>
+          <p class="text-muted mb-10" style="font-size:12px">Le serveur est configuré automatiquement par le déploiement. Aucune URL manuelle n'est nécessaire.</p>
           <button class="btn btn-danger btn-sm mt-10" id="btnExitAdmin">Quitter le mode Admin</button>
         `;
         sec.appendChild(cfgCard);
-
-        cfgCard.querySelector('#saveBackendUrl').addEventListener('click', () => {
-          const val = cfgCard.querySelector('#backendUrlInput').value.trim();
-          localStorage.setItem('masterchess_backend_url', val);
-          ChessUI.toast('URL Backend mise à jour', 'success');
-          this.renderProfile(sec);
-        });
 
         cfgCard.querySelector('#btnExitAdmin').addEventListener('click', () => {
           Storage.setRole('user');

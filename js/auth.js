@@ -10,11 +10,13 @@
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   function baseUrl() {
-    const custom = localStorage.getItem('masterchess_backend_url');
-    if (custom && custom.trim()) return custom.trim().replace(/\/+$/, '');
-    if (window.MASTERCHESS_BACKEND) return String(window.MASTERCHESS_BACKEND).replace(/\/+$/, '');
     const host = location.hostname;
     if (host.endsWith('.netlify.app') || host.endsWith('.onrender.com')) return '';
+    if (window.Online && Online.isLocalDev && Online.isLocalDev()) {
+      const custom = localStorage.getItem('masterchess_backend_url');
+      if (custom && custom.trim()) return custom.trim().replace(/\/+$/, '');
+    }
+    if (window.MASTERCHESS_BACKEND) return String(window.MASTERCHESS_BACKEND).replace(/\/+$/, '');
     if (window.Online && Online.getBackendUrl) return Online.getBackendUrl();
     return 'https://masterchessis.onrender.com';
   }
@@ -43,7 +45,10 @@
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
       const token = this.getToken();
       if (token) headers.Authorization = 'Bearer ' + token;
-      const res = await fetch(baseUrl() + path, Object.assign({ credentials: 'include', headers }, opts));
+      const request = Object.assign({ credentials: 'include', headers }, opts);
+      const res = (window.Online && Online.fetchApi)
+        ? await Online.fetchApi(path, request)
+        : await fetch(baseUrl() + path, request);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const err = new Error(data.error || 'Erreur serveur');
@@ -98,7 +103,9 @@
     async _loadConfig() {
       if (this.config) return this.config;
       try {
-        const res = await fetch(baseUrl() + '/api/auth/config');
+        const res = (window.Online && Online.fetchApi)
+          ? await Online.fetchApi('/api/auth/config')
+          : await fetch(baseUrl() + '/api/auth/config');
         this.config = await res.json();
       } catch (e) {
         this.config = { googleClientId: '' };

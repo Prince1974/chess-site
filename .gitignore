@@ -2,6 +2,7 @@
 node_modules/
 
 masterchess.sqlite
+masterchess.json
 
 # Divers
 .DS_Store

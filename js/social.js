@@ -12,11 +12,13 @@
 
   async function api(path, opts) {
     opts = opts || {};
-    const base = window.Online ? Online.getBackendUrl() : '';
     const token = localStorage.getItem('masterchess_jwt') || '';
     const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
     if (token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch(base + path, Object.assign({ credentials: 'include', headers }, opts));
+    const request = Object.assign({ credentials: 'include', headers }, opts);
+    const res = (window.Online && Online.fetchApi)
+      ? await Online.fetchApi(path, request)
+      : await fetch((window.Online ? Online.getBackendUrl() : '') + path, request);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Erreur serveur');
     return data;

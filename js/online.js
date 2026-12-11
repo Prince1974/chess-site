@@ -42,13 +42,82 @@
     onRematchDeclined: null,
     lobbySocket: null,
     _lobbyBound: false,
+    _apiBase: null,
+
+    isLocalDev() {
+      const host = (location.hostname || '').toLowerCase();
+      return location.protocol === 'file:' || host === '' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+    },
+
+    customBackend() {
+      // En production, une ancienne URL personnalisée ne doit jamais casser le site.
+      if (!this.isLocalDev()) return '';
+      const custom = localStorage.getItem('masterchess_backend_url');
+      return custom && custom.trim() ? custom.trim().replace(/\/+$/, '') : '';
+    },
 
     getBackendUrl() {
-      const custom = localStorage.getItem('masterchess_backend_url');
-      if (custom && custom.trim()) return custom.trim().replace(/\/+$/, '');
-      if (window.MASTERCHESS_BACKEND) return window.MASTERCHESS_BACKEND.replace(/\/+$/, '');
+      const custom = this.customBackend();
+      if (custom) return custom;
+      if (window.MASTERCHESS_BACKEND) return String(window.MASTERCHESS_BACKEND).replace(/\/+$/, '');
       // URL par défaut pour tous les utilisateurs (Expert fix)
       return 'https://masterchessis.onrender.com';
+    },
+
+    _apiCandidates() {
+      const list = [];
+      const add = (value) => {
+        const url = String(value == null ? '' : value).trim().replace(/\/+$/, '');
+        if (!list.includes(url)) list.push(url);
+      };
+      const http = location.protocol === 'http:' || location.protocol === 'https:';
+      if (this._apiBase !== null) add(this._apiBase);
+      if (http && !this.isLocalDev()) add(''); // proxy /api du site (Netlify) ou serveur courant
+      add(this.customBackend());
+      add(window.MASTERCHESS_BACKEND);
+      add('https://masterchessis.onrender.com');
+      add(''); // dernier recours : même origine
+      return list;
+    },
+
+    async fetchApi(path, opts) {
+      if (typeof fetch !== 'function') throw new Error('Navigateur sans accès réseau.');
+      opts = Object.assign({ credentials: 'include' }, opts || {});
+      const candidates = this._apiCandidates();
+      let lastError = null;
+
+      for (const base of candidates) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
+          try {
+            const res = await fetch(base + path, controller ? Object.assign({}, opts, { signal: controller.signal }) : opts);
+            if (timer) clearTimeout(timer);
+            const type = String(res.headers && res.headers.get ? res.headers.get('content-type') : '').toLowerCase();
+            const html = type.includes('text/html');
+            if ((res.status === 404 || res.status === 405) && html) { lastError = new Error('API indisponible'); break; }
+            if (res.ok && html) { lastError = new Error('Réponse serveur invalide'); break; }
+            if (res.status >= 500 && attempt === 0) { await new Promise(r => setTimeout(r, 900)); continue; }
+            this._apiBase = base;
+            return res;
+          } catch (e) {
+            if (timer) clearTimeout(timer);
+            lastError = e;
+            if (attempt === 0) { await new Promise(r => setTimeout(r, 900)); continue; }
+            const custom = this.customBackend();
+            if (custom && base === custom) {
+              // Une ancienne URL de serveur invalide ne doit plus bloquer le site.
+              localStorage.removeItem('masterchess_backend_url');
+              if (this._apiBase === base) this._apiBase = null;
+            }
+          }
+        }
+      }
+
+      this._apiBase = null;
+      const err = new Error('Serveur injoignable. Vérifiez votre connexion puis réessayez dans quelques secondes.');
+      err.cause = lastError;
+      throw err;
     },
 
     loadSocketIo() {
