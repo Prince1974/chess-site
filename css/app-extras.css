@@ -95,8 +95,7 @@ body.modal-open { overflow: hidden; }
 
 .auth-modal {
   position: relative;
-  display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
+  display: flex;
   width: min(920px, 100%);
   max-height: min(92dvh, 760px);
   overflow: hidden;
@@ -127,8 +126,12 @@ body.modal-open { overflow: hidden; }
 
 .auth-aside {
   position: relative;
+  flex: 0 0 45%;
   padding: 34px 30px;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-right: 1px solid var(--border-soft);
   background:
     radial-gradient(70% 60% at 10% 0%, var(--accent-soft), transparent 70%),
@@ -181,9 +184,13 @@ body.modal-open { overflow: hidden; }
 }
 
 .auth-main {
+  flex: 1 1 auto;
   padding: 34px 32px 30px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-width: 0;
+  min-height: 0;
 }
 .auth-tabs {
   display: flex;
@@ -322,7 +329,7 @@ body.modal-open { overflow: hidden; }
 
 @media (max-width: 780px) {
   .auth-overlay { padding: 12px; }
-  .auth-modal { grid-template-columns: 1fr; max-height: 94dvh; }
+  .auth-modal { max-height: 94dvh; }
   .auth-aside { display: none; }
   .auth-main { padding: 28px 20px 24px; }
 }
