@@ -692,9 +692,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 
     const resetUrl = `${APP_URL}/?reset_token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
     const sent = await sendResetEmail(email, resetUrl).catch(() => false);
-    if (!sent && !IS_PRODUCTION) {
-      return res.json(Object.assign({}, generic, { resetUrl }));
-    }
+    if (!sent) console.warn('Email de réinitialisation non envoyé (RESEND_API_KEY manquant ou erreur).');
     res.json(generic);
   } catch (err) {
     console.error(err);

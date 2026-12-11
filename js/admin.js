@@ -51,7 +51,7 @@
           <p class="text-secondary mb-20" style="font-size:14px">Connectez-vous avec vos identifiants administrateur pour accéder à la gestion des utilisateurs, aux analytiques globales et aux outils avancés.</p>
 
           <div class="form-group mb-15">
-            <input type="password" class="input text-center" id="adminPwdInput" placeholder="Mot de passe administrateur (ex: masterchess2026)">
+            <input type="password" class="input text-center" id="adminPwdInput" placeholder="Mot de passe administrateur">
           </div>
 
           <div class="flex gap-10">

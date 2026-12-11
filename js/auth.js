@@ -378,8 +378,7 @@
       this._busy(panel, true, 'Envoi…');
       try {
         const data = await this.api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
-        const extra = data.resetUrl ? ` Lien de test : ${data.resetUrl}` : '';
-        this._alert(panel, (data.message || 'Si ce compte existe, un lien vient d’être envoyé.') + extra, 'success');
+        this._alert(panel, data.message || 'Si ce compte existe, un lien vient d’être envoyé.', 'success');
         this._busy(panel, false);
       } catch (e) {
         this._alert(panel, e.message || 'Envoi impossible.');

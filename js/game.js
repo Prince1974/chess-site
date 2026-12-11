@@ -15,6 +15,7 @@
     playerColor: 'w',
     aiThinking: false,
     gameOver: false,
+    gameToken: 0,
     clock: { w: null, b: null, active: null, timer: null },
     moveList: [],
     online: null, // gestionnaire online.js
@@ -44,6 +45,7 @@
       this.fenHistory = [this.chess.fen()];
       this.captured = { w: [], b: [] };
       this.aiThinking = false;
+      this.gameToken = (this.gameToken || 0) + 1;
 
       this._initClock();
       this._buildUI();
@@ -52,7 +54,7 @@
 
       // IA commence si elle joue les blancs
       if (this.mode === 'ai' && this.playerColor === 'b') {
-        setTimeout(() => this.aiMove(), 600);
+        this._scheduleAiMove(600);
       }
       return this;
     },
@@ -457,55 +459,97 @@
       }
     },
 
+    _aiThinkMinDelay() {
+      const level = parseInt(this.settings.level, 10) || 5;
+      if (level <= 2) return 550;
+      if (level <= 4) return 750;
+      if (level <= 6) return 1000;
+      if (level <= 8) return 1300;
+      return 1600;
+    },
+
+    _scheduleAiMove(delay) {
+      if (this.gameOver) return;
+      const token = this.gameToken;
+      setTimeout(() => {
+        if (this.gameOver || token !== this.gameToken) return;
+        this.aiMove();
+      }, delay == null ? 400 : delay);
+    },
+
     aiMove() {
       if (this.gameOver || this.aiThinking) return;
       this.aiThinking = true;
-      this.statusBanner.textContent = "L'ordinateur réfléchit…";
+      const token = this.gameToken;
+      const startedAt = Date.now();
+      const minDelay = this._aiThinkMinDelay();
+      if (this.statusBanner) this.statusBanner.textContent = "L'ordinateur réfléchit…";
+
       Engine.getBestMove(this.chess.fen(), { level: this.settings.level })
         .then((move) => {
+          if (token !== this.gameToken || this.gameOver) { this.aiThinking = false; return; }
+          const wait = Math.max(0, minDelay - (Date.now() - startedAt));
+          setTimeout(() => {
+            if (token !== this.gameToken || this.gameOver) return;
+            this.aiThinking = false;
+            this._applyAiMove(move);
+          }, wait);
+        })
+        .catch((err) => {
+          if (token !== this.gameToken) return;
           this.aiThinking = false;
-          if (this.gameOver) return;
-          if (!move) { this._checkEnd(); return; }
-
-          let m = null;
-          try {
-            if (typeof move === 'object' && move !== null) {
-              m = this.chess.move(move);
-            } else if (typeof move === 'string') {
-              m = this.chess.move(move);
-              if (!m && move.length >= 4) {
-                m = this.chess.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] || 'q' });
-              }
-            }
-          } catch (e) { m = null; }
-
-          if (m) {
-            this.board.setChess(this.chess);
-            this.board.highlightLastMove(m.from, m.to);
-            this.moveList.push(m.san);
-            this.fenHistory.push(this.chess.fen());
-            this._trackCaptured(m);
-            this._renderMoveList();
-            this._switchTurn();
-            this.statusBanner.textContent = 'À vous de jouer';
-            const ended = this._checkEnd();
-            if (!ended) this._coachOnMove(m, 'ai');
-          } else {
-            console.warn('Coup IA non valide:', move);
+          console.warn('Moteur IA indisponible:', err && err.message ? err.message : err);
+          if (!this.gameOver) {
+            if (this.statusBanner) this.statusBanner.textContent = 'À vous de jouer';
             this._checkEnd();
           }
         });
     },
 
+    _applyAiMove(move) {
+      if (!move) { this._checkEnd(); return; }
+
+      let m = null;
+      try {
+        if (typeof move === 'object' && move !== null) {
+          m = this.chess.move(move);
+        } else if (typeof move === 'string') {
+          m = this.chess.move(move);
+          if (!m && move.length >= 4) {
+            m = this.chess.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] || 'q' });
+          }
+        }
+      } catch (e) { m = null; }
+
+      if (m) {
+        this.board.setChess(this.chess);
+        this.board.highlightLastMove(m.from, m.to);
+        this.moveList.push(m.san);
+        this.fenHistory.push(this.chess.fen());
+        this._trackCaptured(m);
+        this._renderMoveList();
+        this._switchTurn();
+        if (this.statusBanner) this.statusBanner.textContent = 'À vous de jouer';
+        const ended = this._checkEnd();
+        if (!ended) this._coachOnMove(m, 'ai');
+      } else {
+        console.warn('Coup IA non valide:', move);
+        this._checkEnd();
+      }
+    },
+
     undoMove() {
+      this.gameToken = (this.gameToken || 0) + 1;
+      this.aiThinking = false;
       if (this.mode === 'ai') {
-        // annuler 2 demis-coups si l'IA a joué
-        this.chess.undo();
-        if (this.moveList.length) this.moveList.pop();
-        if (this.fenHistory.length > 1) this.fenHistory.pop();
-        this.chess.undo();
-        if (this.moveList.length) this.moveList.pop();
-        if (this.fenHistory.length > 1) this.fenHistory.pop();
+        // Annuler le coup de l'IA puis celui du joueur, sans dépasser le début de partie
+        for (let i = 0; i < 2; i++) {
+          const undone = this.chess.undo();
+          if (!undone) break;
+          if (this.moveList.length) this.moveList.pop();
+          if (this.fenHistory.length > 1) this.fenHistory.pop();
+          if (this.chess.turn() === this.playerColor) break;
+        }
       } else {
         this.chess.undo();
         if (this.moveList.length) this.moveList.pop();
@@ -518,6 +562,9 @@
       this.board.setChess(this.chess);
       this._startClocks();
       this.statusBanner.textContent = 'Coup annulé';
+      if (this.mode === 'ai' && this.chess.turn() !== this.playerColor) {
+        this._scheduleAiMove(500);
+      }
     },
 
     _checkEnd() {
@@ -678,6 +725,7 @@ const s = Storage.getStats();
       this.fenHistory = [this.chess.fen()];
       this.captured = { w: [], b: [] };
       this.aiThinking = false;
+      this.gameToken = (this.gameToken || 0) + 1;
       this._initClock();
       this.board.setChess(this.chess);
       this.board.resetBoard();
@@ -686,7 +734,7 @@ const s = Storage.getStats();
       this.statusBanner.textContent = 'Partie en cours';
       this.statusBanner.className = 'status-banner';
       if (this.mode === 'ai' && this.playerColor === 'b') {
-        setTimeout(() => this.aiMove(), 600);
+        this._scheduleAiMove(600);
       }
     },
 
@@ -752,6 +800,9 @@ const s = Storage.getStats();
     },
 
     destroy() {
+      this.gameOver = true;
+      this.aiThinking = false;
+      this.gameToken = (this.gameToken || 0) + 1;
       this.stopClock();
       if (this.online && this.online.leaveGame) this.online.leaveGame(this.roomCode);
     },

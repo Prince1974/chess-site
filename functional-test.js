@@ -133,8 +133,10 @@ async function testGame() {
     const m = game.chess.move('e4'); // le board applique le coup avant onMove
     game._onPlayerMove(m);
     game.stopClock();
-    await new Promise(r => setTimeout(r, 100));
-    if (game.moveList.length >= 2) ok('Reponse IA recue');
+    await new Promise(r => setTimeout(r, 120));
+    if (game.moveList.length >= 2) fail('Tempo IA', 'l’ordinateur a joué trop vite');
+    await new Promise(r => setTimeout(r, 900));
+    if (game.moveList.length >= 2) ok('Reponse IA recue avec un temps de réflexion');
     else fail('Reponse IA', 'pas de coup IA');
 
     // Restaurer le vrai moteur
